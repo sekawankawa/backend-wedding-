@@ -2,8 +2,10 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { rm } from 'node:fs/promises';
 import { DataSource, Repository } from 'typeorm';
-import { DealStatus, NeedStatus, ReceiptValidation } from '../common/enums/index.js';
+import { DealStatus, NeedStatus, NotificationType, ReceiptValidation } from '../common/enums/index.js';
 import { Deal } from '../deals/entities/deal.entity.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { PlanMember } from '../plans/entities/plan-member.entity.js';
 import { Vendor } from '../vendors/entities/vendor.entity.js';
 import { PlanNeed } from '../plans/entities/plan-need.entity.js';
 import { PlansService } from '../plans/plans.service.js';
@@ -26,7 +28,9 @@ export class DocumentsService {
     @InjectRepository(PlanNeed) private readonly needs: Repository<PlanNeed>,
     @InjectRepository(Deal) private readonly deals: Repository<Deal>,
     @InjectRepository(Vendor) private readonly vendors: Repository<Vendor>,
+    @InjectRepository(PlanMember) private readonly members: Repository<PlanMember>,
     private readonly plansService: PlansService,
+    private readonly notifications: NotificationsService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -130,9 +134,17 @@ export class DocumentsService {
       if (!need) throw new NotFoundException('Kebutuhan tidak ditemukan');
       await this.plansService.assertMember(userId, need.planId);
 
-      if (dto.dealId && !(await this.deals.exists({ where: { id: dto.dealId, planNeedId: need.id } }))) {
-        throw new BadRequestException('Kesepakatan tidak cocok dengan kebutuhan ini');
+      let deal: Deal | null = null;
+      if (dto.dealId) {
+        deal = await this.deals.findOne({
+          where: { id: dto.dealId, planNeedId: need.id },
+          relations: { vendor: true },
+        });
+        if (!deal) {
+          throw new BadRequestException('Kesepakatan tidak cocok dengan kebutuhan ini');
+        }
       }
+
       // OCR belum dihubungkan: kolom ocr_* dibiarkan kosong, user mengisi manual lewat /confirm
       const receipt = await this.receipts.save(
         this.receipts.create({
@@ -142,6 +154,16 @@ export class DocumentsService {
           imagePath: file.path,
         }),
       );
+
+      if (deal?.vendor?.userId) {
+        await this.notifications.notify(deal.vendor.userId, {
+          type: NotificationType.DOCUMENT,
+          title: 'Bukti pembayaran baru',
+          body: 'Ada bukti transfer yang menunggu validasi Anda',
+          data: { dealId: deal.id, receiptId: receipt.id },
+        });
+      }
+
       return {
         id: receipt.id,
         planNeedId: receipt.planNeedId,
@@ -254,14 +276,32 @@ export class DocumentsService {
       }
     });
 
+    const memberIds = (await this.members.find({ where: { planId: receipt.planNeed.planId } })).map((m) => m.userId);
+    await this.notifications.notify(
+      memberIds,
+      dto.status === ReceiptValidation.VALID
+        ? {
+            type: NotificationType.DEAL,
+            title: 'Booking terkonfirmasi',
+            body: `${vendor.storeName} telah memvalidasi pembayaranmu`,
+            data: { dealId: receipt.deal.id },
+          }
+        : {
+            type: NotificationType.DOCUMENT,
+            title: 'Bukti pembayaran ditolak',
+            body: dto.note,
+            data: { dealId: receipt.deal.id },
+          },
+    );
+
     return {
       id: receipt.id,
       validationStatus: receipt.validationStatus,
       validationNote: receipt.validationNote,
       validatedAt: receipt.validatedAt,
       dealStatus: dto.status === ReceiptValidation.VALID
-          ? DealStatus.CONFIRMED
-          : receipt.deal.status,
+        ? DealStatus.CONFIRMED
+        : receipt.deal.status,
     };
   }
 

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NestFactory } from '@nestjs/core';
+import { NestFactory, Reflector } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
@@ -27,7 +27,9 @@ async function bootstrap() {
     }),
   );
 
-  app.useGlobalInterceptors(new TransformResponseInterceptor());
+  app.useGlobalInterceptors(
+    new TransformResponseInterceptor(app.get(Reflector)),
+  );
 
   // Development membolehkan origin lokal; production wajib memakai allow-list.
   const nodeEnv = config.get<string>('NODE_ENV', 'development');
