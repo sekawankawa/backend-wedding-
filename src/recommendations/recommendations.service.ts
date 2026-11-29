@@ -70,13 +70,17 @@ export class RecommendationsService {
 
     if (query.maxPrice !== undefined) qb.andWhere('p.price <= :maxPrice', { maxPrice: query.maxPrice });
     if (ctx.guestCount !== undefined) {
-      // batas kosong berarti tanpa batas
-      qb.andWhere('(p.minGuests IS NULL OR p.minGuests <= :guests)', { guests: ctx.guestCount });
-      qb.andWhere('(p.maxGuests IS NULL OR p.maxGuests >= :guests)');
-    }
-    if (ctx.concept) {
-      // paket tanpa konsep dianggap cocok untuk semua konsep
-      qb.andWhere('(p.concept IS NULL OR p.concept ILIKE :concept)', { concept: `%${ctx.concept}%` });
+      // Filter jumlah tamu minimum
+      qb.andWhere(
+        '(p.minGuests IS NULL OR p.minGuests <= :guests)',
+        { guests: ctx.guestCount },
+      );
+
+      // Filter jumlah tamu maksimum
+      qb.andWhere(
+        '(p.maxGuests IS NULL OR p.maxGuests >= :guests)',
+        { guests: ctx.guestCount },
+      );
     }
     if (query.city) qb.andWhere('v.city ILIKE :city', { city: `%${query.city}%` });
 
@@ -90,8 +94,17 @@ export class RecommendationsService {
       maxGuests: p.maxGuests,
       concept: p.concept,
       imageUrl: p.imageUrl,
-      vendor: { id: p.vendor.id, storeName: p.vendor.storeName, city: p.vendor.city, logoUrl: p.vendor.logoUrl, ratingAvg: p.vendor.ratingAvg, reviewCount: p.vendor.reviewCount },
-      items: p.packageItems.filter((pi) => pi.serviceItem).map((pi) => ({ id: pi.serviceItem.id, name: pi.serviceItem.name })),
+      vendor: {
+        id: p.vendor.id,
+        storeName: p.vendor.storeName,
+        city: p.vendor.city,
+        logoUrl: p.vendor.logoUrl,
+        ratingAvg: p.vendor.ratingAvg,
+        reviewCount: p.vendor.reviewCount,
+      },
+      items: p.packageItems
+        .filter((pi) => pi.serviceItem)
+        .map((pi) => ({ id: pi.serviceItem.id, name: pi.serviceItem.name })),
       // penanda "melebihi sisa budget": tetap ditampilkan, hanya diberi tanda
       exceedsBudget: ctx.remaining !== null && p.price > ctx.remaining,
     }));
@@ -127,7 +140,14 @@ export class RecommendationsService {
       price: i.price,
       unit: i.unit,
       category: { id: i.category.id, name: i.category.name },
-      vendor: { id: i.vendor.id, storeName: i.vendor.storeName, city: i.vendor.city, logoUrl: i.vendor.logoUrl, ratingAvg: i.vendor.ratingAvg, reviewCount: i.vendor.reviewCount },
+      vendor: {
+        id: i.vendor.id,
+        storeName: i.vendor.storeName,
+        city: i.vendor.city,
+        logoUrl: i.vendor.logoUrl,
+        ratingAvg: i.vendor.ratingAvg,
+        reviewCount: i.vendor.reviewCount,
+      },
       exceedsBudget: ctx.remaining !== null && i.price > ctx.remaining,
     }));
     return paginate(data, total, page, limit);

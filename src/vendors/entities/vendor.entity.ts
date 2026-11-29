@@ -57,6 +57,15 @@ export class Vendor extends AppSoftDeleteEntity {
   @Column({ name: 'verified_by', type: 'uuid', nullable: true })
   verifiedById: string | null;
 
+  @Column({ name: 'bank_name', type: 'varchar', length: 50, nullable: true })
+  bankName: string | null;
+
+  @Column({ name: 'bank_account_number', type: 'varchar', length: 30, nullable: true })
+  bankAccountNumber: string | null;
+
+  @Column({ name: 'bank_account_holder', type: 'varchar', length: 100, nullable: true })
+  bankAccountHolder: string | null;
+
   @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'verified_by' })
   verifiedBy: Relation<User> | null;

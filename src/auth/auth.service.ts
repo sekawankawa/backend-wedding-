@@ -7,6 +7,7 @@ import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import { Role } from '../common/enums/index.js';
 import type { JwtPayload } from '../common/types/auth-user.js';
 import { comparePassword, hashPassword } from '../common/utils/password.js';
+import { MailService } from '../mail/mail.service.js';
 import type { User } from '../users/entities/user.entity.js';
 import { UsersService } from '../users/users.service.js';
 import type { ForgetPasswordDto } from './dto/forget-password.dto.js';
@@ -38,6 +39,7 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly mail: MailService,
   ) {
     this.googleClientId = this.config.get<string>('GOOGLE_CLIENT_ID', '');
     this.googleClient = new OAuth2Client(this.googleClientId || undefined);
@@ -108,9 +110,14 @@ export class AuthService {
     if (user?.isActive) {
       const token = randomBytes(32).toString('hex');
       await this.usersService.setPasswordReset(user.id, sha256(token), new Date(Date.now() + 30 * 60 * 1000));
-      // TODO kirim email berisi token (mis. Nodemailer). Selama pengembangan token ditulis ke log.
-      if (this.config.get<string>('NODE_ENV') !== 'production') {
-        this.logger.log(`Token reset password untuk ${user.email}: ${token}`);
+      try {
+        const sent = await this.mail.sendResetPassword(user.email, user.name, token);
+        if (!sent && this.config.get<string>('NODE_ENV') !== 'production') {
+          this.logger.log(`SMTP belum diatur. Token reset untuk ${user.email}: ${token}`);
+        }
+      } catch (err) {
+        // kegagalan email tidak boleh membocorkan apakah email terdaftar
+        this.logger.error(`Gagal mengirim email reset: ${(err as Error).message}`);
       }
     }
     return { message: 'Jika email terdaftar, instruksi reset password telah dikirim' };

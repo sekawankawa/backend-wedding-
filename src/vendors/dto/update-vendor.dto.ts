@@ -6,4 +6,17 @@ export class UpdateVendorDto {
   @IsOptional() @Matches(/^[0-9+]{8,20}$/, { message: "Nomor telepon tidak sesuai dengan format yang ditentukan" }) readonly phone?: string;
   @IsOptional() @IsString({ message: "Alamat harus berupa teks" }) readonly address?: string;
   @IsOptional() @IsString({ message: "Kota harus berupa teks" }) @MaxLength(100, { message: "Kota maksimal 100 karakter" }) readonly city?: string;
+  @IsOptional()
+  @IsString({ message: 'Nama bank harus berupa teks' })
+  @MaxLength(50, { message: 'Nama bank maksimal 50 karakter' })
+  readonly bankName?: string;
+
+  @IsOptional()
+  @Matches(/^\d{6,30}$/, { message: 'Nomor rekening harus berupa 6 sampai 30 digit angka' })
+  readonly bankAccountNumber?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Nama pemilik rekening harus berupa teks' })
+  @MaxLength(100, { message: 'Nama pemilik rekening maksimal 100 karakter' })
+  readonly bankAccountHolder?: string;
 }
