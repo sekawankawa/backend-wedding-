@@ -14,10 +14,10 @@ export type BookingState =
 export const STEP_LABELS = ['Pengajuan', 'Validasi tanggal', 'Verifikasi pembayaran', 'Terkonfirmasi'];
 
 export function resolveState(deal: Deal, receipt?: Receipt | null): BookingState {
+  if (deal.status === DealStatus.CONFIRMED || deal.confirmedAt) return 'terkonfirmasi';
   if (deal.status === DealStatus.CANCELLED) return 'dibatalkan';
   if (deal.status === DealStatus.PENDING) return 'menunggu_validasi_tanggal';
   if (deal.status === DealStatus.REJECTED) return 'tanggal_ditolak';
-  if (deal.confirmedAt) return 'terkonfirmasi';
   if (!receipt) return 'tanggal_disetujui';
   if (receipt.validationStatus === ReceiptValidation.REJECTED) return 'bukti_ditolak';
   return 'menunggu_verifikasi_pembayaran';

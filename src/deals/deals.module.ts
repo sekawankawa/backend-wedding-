@@ -8,6 +8,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
 import { PlanNeed } from '../plans/entities/plan-need.entity.js';
 import { PlansModule } from '../plans/plans.module.js';
 import { Package } from '../vendors/entities/package.entity.js';
+import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
 import { VendorsModule } from '../vendors/vendors.module.js';
 import { DealsController } from './deals.controller.js';
 import { DealsService } from './deals.service.js';
@@ -15,7 +16,7 @@ import { Deal } from './entities/deal.entity.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Deal, Conversation, PlanNeed, Package, Receipt]),
+    TypeOrmModule.forFeature([Deal, Conversation, PlanNeed, Package, Receipt, VendorBlockedDate]),
     PlansModule,
     VendorsModule,
     ChatModule,

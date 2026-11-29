@@ -4,13 +4,14 @@ import { Deal } from '../deals/entities/deal.entity.js';
 import { Receipt } from '../documents/entities/receipt.entity.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { PlansModule } from '../plans/plans.module.js';
+import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
 import { BookingCodeService } from './booking-code.service.js';
 import { BookingsController } from './bookings.controller.js';
 import { BookingsService } from './bookings.service.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Deal, Receipt]),
+    TypeOrmModule.forFeature([Deal, Receipt, VendorBlockedDate]),
     PlansModule,
     NotificationsModule,
   ],

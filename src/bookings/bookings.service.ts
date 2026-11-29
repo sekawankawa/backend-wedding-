@@ -1,4 +1,3 @@
-// bookings/bookings.service.ts
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { rm } from 'node:fs/promises';
@@ -8,6 +7,7 @@ import { Deal } from '../deals/entities/deal.entity.js';
 import { Receipt } from '../documents/entities/receipt.entity.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PlansService } from '../plans/plans.service.js';
+import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
 import { buildSteps, resolveState, type BookingState } from './booking-state.js';
 
 /** Rekening vendor hanya dibuka setelah tanggal disetujui. */
@@ -20,16 +20,27 @@ export class BookingsService {
   constructor(
     @InjectRepository(Deal) private readonly deals: Repository<Deal>,
     @InjectRepository(Receipt) private readonly receipts: Repository<Receipt>,
+    @InjectRepository(VendorBlockedDate) private readonly blocked: Repository<VendorBlockedDate>,
     private readonly plansService: PlansService,
     private readonly notifications: NotificationsService,
   ) {}
 
   /** Untuk kalender di form booking: apakah tanggal masih kosong di vendor? */
   async availability(vendorId: string, date: string) {
-    const taken = await this.deals.exists({
-      where: { vendorId, eventDate: date.slice(0, 10), status: DealStatus.ACCEPTED },
+    const day = date.slice(0, 10);
+    const booked = await this.deals.exists({
+      where: [
+        { vendorId, eventDate: day, status: DealStatus.ACCEPTED },
+        { vendorId, eventDate: day, status: DealStatus.CONFIRMED },
+      ],
     });
-    return { vendorId, date: date.slice(0, 10), available: !taken };
+    const blocked = await this.blocked.exists({ where: { vendorId, date: day } });
+    return {
+      vendorId,
+      date: day,
+      available: !booked && !blocked,
+      reason: booked ? 'booked' : blocked ? 'blocked' : null,
+    };
   }
 
   async list(userId: string, planId: string) {
@@ -141,6 +152,8 @@ export class BookingsService {
           uploadedById: userId,
           imagePath: file.path,
           validationStatus: ReceiptValidation.PENDING,
+          isConfirmed: true,
+          amount: deal.amount,
         }),
       );
       await this.notifications.notify(deal.vendor.userId, {

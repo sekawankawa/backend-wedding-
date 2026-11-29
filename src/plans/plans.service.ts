@@ -189,8 +189,8 @@ export class PlansService {
   }
 
   /**
-   * Ringkasan budget TIDAK disimpan di tabel, selalu dihitung dari deals.
-   * Hanya deal `accepted` yang mengurangi budget. `pending` hanya informasi.
+- Ringkasan budget TIDAK disimpan di tabel, selalu dihitung dari deals.
+- Deal `accepted` dan `confirmed` mengurangi budget (`committed`). `pending` hanya informasi.
    */
   async computeBudget(plan: WeddingPlan) {
     const rows = await this.deals
@@ -205,7 +205,7 @@ export class PlansService {
     const sum = (status: DealStatus) => Number(rows.find((r) => r.status === status)?.total ?? 0);
     const round = (n: number) => Math.round(n * 100) / 100;
 
-    const committed = sum(DealStatus.ACCEPTED);
+    const committed = sum(DealStatus.ACCEPTED) + sum(DealStatus.CONFIRMED);
     return {
       totalBudget: plan.totalBudget,
       committed: round(committed),
