@@ -1,10 +1,24 @@
-// chat/chat.controller.ts
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { Role } from '../common/enums/index.js';
 import type { AuthUser } from '../common/types/auth-user.js';
+import { imageUpload, publicUrl } from '../common/utils/upload.js';
 import { ChatService } from './chat.service.js';
 import { CreateConversationDto } from './dto/create-conversation.dto.js';
 import { QueryMessagesDto } from './dto/query-messages.dto.js';
@@ -51,5 +65,13 @@ export class ChatController {
   @Post('messages')
   sendMessage(@CurrentUser() user: AuthUser, @Body() dto: SendMessageDto) {
     return this.chatService.sendMessage(user, dto);
+  }
+
+  /** Tombol lampiran: unggah gambar dulu, lalu kirim pesan type=image dengan attachmentUrl dari sini. */
+  @Post('attachments')
+  @UseInterceptors(FileInterceptor('file', imageUpload('chat')))
+  uploadAttachment(@UploadedFile() file?: Express.Multer.File) {
+    if (!file) throw new BadRequestException('File gambar (jpg, png, webp; maks 5 MB) wajib diunggah');
+    return { url: publicUrl('chat', file) };
   }
 }

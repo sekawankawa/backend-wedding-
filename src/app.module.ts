@@ -28,8 +28,7 @@ import { TasksModule } from './tasks/tasks.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
-
-
+import { VendorDashboardModule } from './vendor-dashboard/vendor-dashboard.module.js';
 
 @Module({
   imports: [
@@ -69,6 +68,7 @@ import { DashboardModule } from './dashboard/dashboard.module.js';
     ReviewsModule,
     NotificationsModule,
     DashboardModule,
+    VendorDashboardModule,
   ],
   controllers: [AppController],
   providers: [

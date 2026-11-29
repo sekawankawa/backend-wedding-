@@ -1,6 +1,7 @@
 import { User } from '../users/entities/user.entity.js';
 import { DeviceToken } from '../users/entities/device-token.entity.js';
 import { Vendor } from '../vendors/entities/vendor.entity.js';
+import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
 import { ServiceCategory } from '../vendors/entities/service-category.entity.js';
 import { ServiceItem } from '../vendors/entities/service-item.entity.js';
 import { Package } from '../vendors/entities/package.entity.js';
@@ -23,17 +24,18 @@ import { DocumentScan } from '../documents/entities/document-scan.entity.js';
 import { Task } from '../tasks/entities/task-entity.js';
 import { Notification } from '../notifications/entities/notification-entity.js';
 import { Review } from '../reviews/entities/review-entity.js';
+
 /**
- * Semua entity didaftarkan di satu tempat. Wajib lengkap walau modulnya belum dibuat,
- * karena TypeORM butuh metadata semua entity yang direlasikan.
+- Semua entity didaftarkan di satu tempat. Wajib lengkap walau modulnya belum dibuat,
+- karena TypeORM butuh metadata semua entity yang direlasikan.
  */
 export const ALL_ENTITIES = [
   User, DeviceToken,
-  Vendor, ServiceCategory, ServiceItem, Package, PackageItem,
+  Vendor, VendorBlockedDate, ServiceCategory, ServiceItem, Package, PackageItem,
   WeddingPlan, PlanMember, PlanNeed,
   Conversation, Message, Deal,
   Schedule, DocumentTask, Receipt,
   SavingsGoal, SavingsContribution, SavingsNote,
   ChatbotSession, ChatbotMessage,
-  DocumentScan, Task, Notification, Review
+  DocumentScan, Task, Notification, Review,
 ];

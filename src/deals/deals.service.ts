@@ -16,6 +16,7 @@ import { PlanNeed } from '../plans/entities/plan-need.entity.js';
 import { PlansService } from '../plans/plans.service.js';
 import { Schedule } from '../scheduler/entities/schedule.entity.js';
 import { Package } from '../vendors/entities/package.entity.js';
+import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
 import { VendorsService } from '../vendors/vendors.service.js';
 import { BookingCodeService } from '../bookings/booking-code.service.js';
 import type { CreateDealDto } from './dto/create-deal.dto.js';
@@ -35,6 +36,7 @@ export class DealsService {
     @InjectRepository(PlanNeed) private readonly needs: Repository<PlanNeed>,
     @InjectRepository(Package) private readonly packages: Repository<Package>,
     @InjectRepository(Receipt) private readonly receipts: Repository<Receipt>,
+    @InjectRepository(VendorBlockedDate) private readonly blocked: Repository<VendorBlockedDate>,
     private readonly plansService: PlansService,
     private readonly vendorsService: VendorsService,
     private readonly chatService: ChatService,
@@ -282,8 +284,8 @@ export class DealsService {
   }
 
   /**
-   * Dipanggil cron tiap jam. Booking yang disetujui tapi tidak ada bukti bayar sampai batas waktu
-   * dibatalkan otomatis. Booking dengan bukti yang masih menunggu validasi vendor tidak disentuh.
+- Dipanggil cron tiap jam. Booking yang disetujui tapi tidak ada bukti bayar sampai batas waktu
+- dibatalkan otomatis. Booking dengan bukti yang masih menunggu validasi vendor tidak disentuh.
    */
   async cancelExpired(): Promise<number> {
     const expired = await this.deals
@@ -331,16 +333,19 @@ export class DealsService {
 
   // ---------------------------------------------------------------- helper
 
-  /** Vendor tidak boleh punya dua booking disetujui di tanggal yang sama. */
+  /** Vendor tidak boleh punya dua booking disetujui/terkonfirmasi di tanggal yang sama atau memakai tanggal blokir. */
   async assertDateFree(vendorId: string, eventDate: string, excludeDealId?: string) {
     const qb = this.deals
       .createQueryBuilder('d')
       .where('d.vendorId = :vendorId', { vendorId })
       .andWhere('d.eventDate = :date', { date: eventDate.slice(0, 10) })
-      .andWhere('d.status = :s', { s: DealStatus.ACCEPTED });
+      .andWhere('d.status IN (:...s)', { s: [DealStatus.ACCEPTED, DealStatus.CONFIRMED] });
     if (excludeDealId) qb.andWhere('d.id != :ex', { ex: excludeDealId });
     if ((await qb.getCount()) > 0) {
       throw new ConflictException('Vendor sudah memiliki booking pada tanggal tersebut');
+    }
+    if (await this.blocked.exists({ where: { vendorId, date: eventDate.slice(0, 10) } })) {
+      throw new ConflictException('Vendor tidak menerima booking pada tanggal tersebut');
     }
   }
 
@@ -367,12 +372,17 @@ export class DealsService {
     }
   }
 
-  /** accepted -> disepakati, pending -> negosiasi, sisanya belum dipilih. */
+  /** accepted / confirmed -> disepakati, pending -> negosiasi, sisanya belum dipilih. */
   private async syncNeedStatus(m: EntityManager, needId: string) {
     const need = await m.findOneOrFail(PlanNeed, { where: { id: needId } });
     if (need.status === NeedStatus.BUKTI_TERUNGGAH) return;
 
-    const accepted = await m.exists(Deal, { where: { planNeedId: needId, status: DealStatus.ACCEPTED } });
+    const accepted = await m.exists(Deal, {
+      where: [
+        { planNeedId: needId, status: DealStatus.ACCEPTED },
+        { planNeedId: needId, status: DealStatus.CONFIRMED },
+      ],
+    });
     const pending = await m.exists(Deal, { where: { planNeedId: needId, status: DealStatus.PENDING } });
     need.status = accepted
       ? NeedStatus.DISEPAKATI

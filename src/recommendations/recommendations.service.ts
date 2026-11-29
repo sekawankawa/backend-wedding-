@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { RecommendationMode, VerificationStatus } from '../common/enums/index.js';
+import { Repository, type SelectQueryBuilder } from 'typeorm';
+import { RecommendationMode, RecommendationSort, VerificationStatus } from '../common/enums/index.js';
 import { paginate } from '../common/utils/paginate.js';
 import { PlansService } from '../plans/plans.service.js';
 import { Package } from '../vendors/entities/package.entity.js';
@@ -63,8 +63,6 @@ export class RecommendationsService {
       .where('p.isActive = true')
       .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE })
       .andWhere('v.deletedAt IS NULL')
-      .orderBy('p.price', 'ASC')
-      .addOrderBy('p.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit);
 
@@ -83,6 +81,8 @@ export class RecommendationsService {
       );
     }
     if (query.city) qb.andWhere('v.city ILIKE :city', { city: `%${query.city}%` });
+
+    this.applySort(qb, query.sort, 'p');
 
     const [rows, total] = await qb.getManyAndCount();
     const data = rows.map((p) => ({
@@ -123,14 +123,14 @@ export class RecommendationsService {
       .where('i.isActive = true')
       .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE })
       .andWhere('v.deletedAt IS NULL')
-      .orderBy('i.price', 'ASC')
-      .addOrderBy('i.id', 'ASC')
       .skip((page - 1) * limit)
       .take(limit);
 
     if (query.categoryId) qb.andWhere('i.categoryId = :categoryId', { categoryId: query.categoryId });
     if (query.maxPrice !== undefined) qb.andWhere('i.price <= :maxPrice', { maxPrice: query.maxPrice });
     if (query.city) qb.andWhere('v.city ILIKE :city', { city: `%${query.city}%` });
+
+    this.applySort(qb, query.sort, 'i');
 
     const [rows, total] = await qb.getManyAndCount();
     const data = rows.map((i) => ({
@@ -151,5 +151,16 @@ export class RecommendationsService {
       exceedsBudget: ctx.remaining !== null && i.price > ctx.remaining,
     }));
     return paginate(data, total, page, limit);
+  }
+
+  private applySort<T extends object>(
+    qb: SelectQueryBuilder<T>,
+    sort: RecommendationSort | undefined,
+    alias: 'p' | 'i',
+  ) {
+    if (sort === RecommendationSort.RATING) qb.orderBy('v.ratingAvg', 'DESC').addOrderBy('v.reviewCount', 'DESC');
+    else if (sort === RecommendationSort.PRICE_DESC) qb.orderBy(`${alias}.price`, 'DESC');
+    else qb.orderBy(`${alias}.price`, 'ASC');
+    qb.addOrderBy(`${alias}.id`, 'ASC');
   }
 }

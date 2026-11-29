@@ -28,8 +28,8 @@ export class ReviewsService {
     });
     if (!deal) throw new NotFoundException('Kesepakatan tidak ditemukan');
     await this.plansService.assertMember(userId, deal.planNeed.planId);
-    if (deal.status !== DealStatus.ACCEPTED) {
-      throw new BadRequestException('Ulasan hanya dapat diberikan untuk kesepakatan yang disetujui vendor');
+    if (deal.status !== DealStatus.CONFIRMED) {
+      throw new BadRequestException('Ulasan hanya dapat diberikan setelah booking terkonfirmasi');
     }
     if (await this.reviews.exists({ where: { dealId: deal.id } })) {
       throw new ConflictException('Kesepakatan ini sudah diulas');
