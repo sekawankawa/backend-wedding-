@@ -19,6 +19,7 @@ import { Roles } from '../common/decorators/roles.decorator.js';
 import { Role } from '../common/enums/index.js';
 import type { AuthUser } from '../common/types/auth-user.js';
 import { imageUpload, publicUrl } from '../common/utils/upload.js';
+import { ChatGateway } from './chat.gateway.js';
 import { ChatService } from './chat.service.js';
 import { CreateConversationDto } from './dto/create-conversation.dto.js';
 import { QueryMessagesDto } from './dto/query-messages.dto.js';
@@ -29,7 +30,10 @@ import { SendMessageDto } from './dto/send-message.dto.js';
 @Roles(Role.USER, Role.VENDOR)
 @Controller('chat')
 export class ChatController {
-  constructor(private readonly chatService: ChatService) {}
+  constructor(
+    private readonly chatService: ChatService,
+    private readonly gateway: ChatGateway,
+  ) {}
 
   @Post('conversations')
   @Roles(Role.USER)
@@ -63,8 +67,10 @@ export class ChatController {
   }
 
   @Post('messages')
-  sendMessage(@CurrentUser() user: AuthUser, @Body() dto: SendMessageDto) {
-    return this.chatService.sendMessage(user, dto);
+  async sendMessage(@CurrentUser() user: AuthUser, @Body() dto: SendMessageDto) {
+    const message = await this.chatService.sendMessage(user, dto);
+    this.gateway.emitMessage(message);
+    return message;
   }
 
   /** Tombol lampiran: unggah gambar dulu, lalu kirim pesan type=image dengan attachmentUrl dari sini. */
