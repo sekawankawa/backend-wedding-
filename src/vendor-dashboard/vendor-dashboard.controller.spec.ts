@@ -7,7 +7,9 @@ describe('VendorDashboardController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [VendorDashboardController],
-    }).compile();
+    })
+      .useMocker(() => ({}))
+      .compile();
 
     controller = module.get<VendorDashboardController>(VendorDashboardController);
   });
