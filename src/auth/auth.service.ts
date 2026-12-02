@@ -97,8 +97,14 @@ export class AuthService {
   }
 
   async login(dto: LoginDto): Promise<AuthResult> {
-    const user = await this.usersService.findByEmailWithSecrets(dto.email);
+    const identifier = (dto.identifier ?? dto.email)?.trim();
+    if (!identifier) throw new BadRequestException('Email atau nama lengkap tidak boleh kosong');
+
+    const { user, ambiguous } = await this.usersService.findForLogin(identifier);
     const valid = await comparePassword(dto.password, user?.passwordHash ?? DUMMY_HASH);
+    if (ambiguous) {
+      throw new UnauthorizedException('Nama lengkap dipakai lebih dari satu akun. Silakan masuk dengan email');
+    }
     if (!user || !valid) throw new UnauthorizedException('Email atau password salah');
     if (!user.isActive) throw new ForbiddenException('Akun dinonaktifkan');
     return this.issueTokens(user);

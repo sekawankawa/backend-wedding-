@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { rm } from 'node:fs/promises';
 import { DataSource, Repository } from 'typeorm';
+import { resolveState, type BookingState } from '../bookings/booking-state.js';
 import { DealStatus, NeedStatus, NotificationType, ReceiptValidation } from '../common/enums/index.js';
 import { Deal } from '../deals/entities/deal.entity.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -67,6 +68,7 @@ export class DocumentsService {
         id: scan.id,
         pageNumber: scan.pageNumber,
         createdAt: scan.createdAt,
+        fileUrl: `/api/v1/documents/scans/${scan.id}/file`,
       })),
     }));
   }
@@ -316,13 +318,7 @@ export class DocumentsService {
     if (!receipt || !receipt.deal || receipt.deal.vendorId !== vendor.id) {
       throw new NotFoundException('Bukti transaksi tidak ditemukan');
     }
-    const extension = receipt.imagePath.toLowerCase().split('.').pop();
-    const mimeType = extension === 'png'
-        ? 'image/png'
-        : extension === 'webp'
-            ? 'image/webp'
-            : 'image/jpeg';
-    return { path: receipt.imagePath, mimeType };
+    return { path: receipt.imagePath, mimeType: this.mimeOf(receipt.imagePath) };
   }
 
   /** User mengoreksi hasil bacaan lalu mengonfirmasi. Jika kebutuhan sudah disepakati, statusnya naik jadi bukti_terunggah. */
@@ -344,5 +340,109 @@ export class DocumentsService {
       }
     });
     return this.receipts.findOneOrFail({ where: { id } });
+  }
+
+  // ---------------------------------------------------------------- ringkasan & akses file
+
+  /**
+   * Layar Dokumen: progres gabungan ("2 dari 4 tugas sudah dipindai"), daftar berkas pernikahan,
+   * dan "Validasi akhir booking" (bukti transfer per booking beserta status validasi vendor).
+   */
+  async overview(userId: string, planId: string) {
+    const documents = await this.listTasks(userId, planId);
+    const booking = await this.bookingProgress(planId);
+
+    const docsDone = documents.filter((d) => d.isDone).length;
+    const proofDone = booking.filter((b) => b.hasProof).length;
+    const total = documents.length + booking.length;
+    const done = docsDone + proofDone;
+
+    return {
+      progress: { total, done, percent: total ? Math.round((done / total) * 100) : 0 },
+      documents: {
+        saved: docsDone,
+        total: documents.length,
+        items: documents.map((d) => ({
+          ...d,
+          scanCount: d.scans.length,
+          subtitle: d.isDone ? `Sudah dipindai · ${d.scans.length} halaman tersimpan` : 'Belum dipindai',
+        })),
+      },
+      booking: { saved: proofDone, total: booking.length, items: booking },
+    };
+  }
+
+  /** Booking yang sudah disetujui vendor beserta bukti transfer terakhir dan status validasinya. */
+  private async bookingProgress(planId: string) {
+    const deals = await this.deals
+      .createQueryBuilder('d')
+      .innerJoinAndSelect('d.vendor', 'v')
+      .leftJoinAndSelect('d.package', 'p')
+      .innerJoin('d.planNeed', 'n')
+      .where('n.planId = :planId', { planId })
+      .andWhere('d.status IN (:...s)', { s: [DealStatus.ACCEPTED, DealStatus.CONFIRMED] })
+      .orderBy('d.createdAt', 'DESC')
+      .getMany();
+    if (!deals.length) return [];
+
+    const rows = await this.receipts
+      .createQueryBuilder('r')
+      .where('r.dealId IN (:...ids)', { ids: deals.map((d) => d.id) })
+      .orderBy('r.createdAt', 'DESC')
+      .getMany();
+    const latest = new Map<string, Receipt>();
+    for (const r of rows) if (r.dealId && !latest.has(r.dealId)) latest.set(r.dealId, r);
+
+    const banner: Record<BookingState, { title: string; message: string }> = {
+      menunggu_validasi_tanggal: { title: 'Menunggu validasi tanggal', message: 'Vendor belum merespons tanggalmu.' },
+      tanggal_ditolak: { title: 'Tanggal ditolak', message: 'Ajukan tanggal lain untuk melanjutkan.' },
+      tanggal_disetujui: { title: 'Belum ada bukti transfer', message: 'Unggah bukti pembayaran sebelum batas konfirmasi.' },
+      menunggu_verifikasi_pembayaran: { title: 'Menunggu validasi vendor', message: 'Booking belum terkonfirmasi.' },
+      bukti_ditolak: { title: 'Bukti ditolak vendor', message: 'Unggah ulang bukti pembayaran.' },
+      terkonfirmasi: { title: 'Booking terkonfirmasi', message: 'Pembayaranmu sudah divalidasi vendor.' },
+      dibatalkan: { title: 'Booking dibatalkan', message: 'Booking ini tidak lagi aktif.' },
+    };
+
+    return deals.map((d) => {
+      const receipt = latest.get(d.id) ?? null;
+      const state = resolveState(d, receipt);
+      return {
+        dealId: d.id,
+        bookingCode: d.bookingCode,
+        packageName: d.package?.name ?? null,
+        vendorName: d.vendor.storeName,
+        state,
+        hasProof: receipt !== null,
+        subtitle: receipt ? 'Sudah dipindai · bukti terkirim' : 'Belum ada bukti transfer',
+        banner: {
+          ...banner[state],
+          message: receipt?.validationNote && state === 'bukti_ditolak' ? receipt.validationNote : banner[state].message,
+        },
+        confirmDeadline: d.confirmDeadline,
+        receiptId: receipt?.id ?? null,
+        receiptFileUrl: receipt ? `/api/v1/documents/receipts/${receipt.id}/file` : null,
+      };
+    });
+  }
+
+  /** File hasil scan berkas ("Lihat hasil"). Hanya anggota rencana. */
+  async getScanFile(userId: string, scanId: string) {
+    const scan = await this.scans.findOne({ where: { id: scanId }, relations: { task: true } });
+    if (!scan) throw new NotFoundException('Hasil scan tidak ditemukan');
+    await this.plansService.assertMember(userId, scan.task.planId);
+    return { path: scan.imagePath, mimeType: this.mimeOf(scan.imagePath) };
+  }
+
+  /** File bukti transfer untuk pemiliknya. */
+  async getReceiptFile(userId: string, id: string) {
+    const receipt = await this.receipts.findOne({ where: { id }, relations: { planNeed: true } });
+    if (!receipt) throw new NotFoundException('Bukti transaksi tidak ditemukan');
+    await this.plansService.assertMember(userId, receipt.planNeed.planId);
+    return { path: receipt.imagePath, mimeType: this.mimeOf(receipt.imagePath) };
+  }
+
+  private mimeOf(path: string) {
+    const ext = path.toLowerCase().split('.').pop();
+    return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
   }
 }

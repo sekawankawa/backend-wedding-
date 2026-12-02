@@ -1,9 +1,10 @@
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { Role } from '../common/enums/index.js';
 import { hashPassword } from '../common/utils/password.js';
+import { MailService } from '../mail/mail.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AuthService } from './auth.service.js';
 
@@ -16,7 +17,7 @@ describe('AuthService', () => {
   let service: AuthService;
   const users = {
     create: vi.fn(),
-    findByEmailWithSecrets: vi.fn(),
+    findForLogin: vi.fn(),
     findByIdWithRefreshHash: vi.fn(),
     setRefreshTokenHash: vi.fn(),
   };
@@ -28,6 +29,7 @@ describe('AuthService', () => {
       providers: [
         AuthService,
         { provide: UsersService, useValue: users },
+        { provide: MailService, useValue: { sendResetPassword: vi.fn() } },
         {
           provide: ConfigService,
           useValue: {
@@ -44,7 +46,13 @@ describe('AuthService', () => {
 
   it('register selalu membuat role user dan menyimpan password sebagai hash', async () => {
     users.create.mockImplementation(async (input) => ({ ...baseUser, ...input, id: 'u1' }));
-    const result = await service.register({ name: 'Budi', email: 'budi@test.com', password: 'Passw0rd1' });
+    const result = await service.register({
+      name: 'Budi',
+      email: 'budi@test.com',
+      password: 'Passw0rd1',
+      confirmPassword: 'Passw0rd1',
+      acceptTerms: true,
+    });
 
     const input = users.create.mock.calls[0][0];
     expect(input.role).toBe(Role.USER);
@@ -55,29 +63,59 @@ describe('AuthService', () => {
   });
 
   it('login menolak password salah dan email tidak terdaftar dengan pesan yang sama', async () => {
-    users.findByEmailWithSecrets.mockResolvedValueOnce({ ...baseUser, passwordHash: await hashPassword('Benar123') });
+    users.findForLogin.mockResolvedValueOnce({
+      user: { ...baseUser, passwordHash: await hashPassword('Benar123') },
+      ambiguous: false,
+    });
     await expect(service.login({ email: 'budi@test.com', password: 'Salah123' })).rejects.toThrow(
       new UnauthorizedException('Email atau password salah'),
     );
 
-    users.findByEmailWithSecrets.mockResolvedValueOnce(null);
+    users.findForLogin.mockResolvedValueOnce({ user: null, ambiguous: false });
     await expect(service.login({ email: 'tidakada@test.com', password: 'Apapun123' })).rejects.toThrow(
       new UnauthorizedException('Email atau password salah'),
     );
   });
 
   it('login menolak akun nonaktif', async () => {
-    users.findByEmailWithSecrets.mockResolvedValue({ ...baseUser, isActive: false, passwordHash: await hashPassword('Benar123') });
+    users.findForLogin.mockResolvedValue({
+      user: { ...baseUser, isActive: false, passwordHash: await hashPassword('Benar123') },
+      ambiguous: false,
+    });
     await expect(service.login({ email: 'budi@test.com', password: 'Benar123' })).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('login berhasil mengembalikan token dan menyimpan hash refresh token', async () => {
-    users.findByEmailWithSecrets.mockResolvedValue({ ...baseUser, passwordHash: await hashPassword('Benar123') });
+    users.findForLogin.mockResolvedValue({
+      user: { ...baseUser, passwordHash: await hashPassword('Benar123') },
+      ambiguous: false,
+    });
     const result = await service.login({ email: 'budi@test.com', password: 'Benar123' });
     expect(result.user).toEqual({ id: 'u1', name: 'Budi', email: 'budi@test.com', role: Role.USER });
     const [, storedHash] = users.setRefreshTokenHash.mock.calls[0];
     expect(storedHash).toMatch(/^[0-9a-f]{64}$/); // SHA-256, bukan token mentah
     expect(storedHash).not.toBe(result.refreshToken);
+  });
+
+  it('login menerima nama lengkap lewat identifier dan meneruskannya apa adanya', async () => {
+    users.findForLogin.mockResolvedValue({
+      user: { ...baseUser, passwordHash: await hashPassword('Benar123') },
+      ambiguous: false,
+    });
+    const result = await service.login({ identifier: 'Budi', password: 'Benar123' });
+    expect(users.findForLogin).toHaveBeenCalledWith('Budi');
+    expect(result.accessToken).toBeTruthy();
+  });
+
+  it('login dengan nama lengkap yang dipakai banyak akun menyuruh memakai email', async () => {
+    users.findForLogin.mockResolvedValue({ user: null, ambiguous: true });
+    await expect(service.login({ identifier: 'Budi', password: 'Benar123' })).rejects.toThrow(
+      new UnauthorizedException('Nama lengkap dipakai lebih dari satu akun. Silakan masuk dengan email'),
+    );
+  });
+
+  it('login menolak jika email maupun nama kosong', async () => {
+    await expect(service.login({ password: 'Benar123' })).rejects.toBeInstanceOf(BadRequestException);
   });
 
   describe('refresh', () => {
