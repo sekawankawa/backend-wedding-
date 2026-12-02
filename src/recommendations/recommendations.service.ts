@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, type SelectQueryBuilder } from 'typeorm';
 import { RecommendationMode, RecommendationSort, VerificationStatus } from '../common/enums/index.js';
@@ -33,6 +33,45 @@ export class RecommendationsService {
         : await this.searchItems(query, context);
 
     return { data: result.data, meta: { ...result.meta, remainingBudget: context.remaining } };
+  }
+
+  /** Layar "Detail Layanan": paket lengkap dengan fasilitas ("Sudah termasuk dalam paket"). */
+  async packageDetail(id: string) {
+    const p = await this.packages
+      .createQueryBuilder('p')
+      .innerJoin('p.vendor', 'v')
+      .addSelect(VENDOR_COLUMNS)
+      .leftJoinAndSelect('p.packageItems', 'pi')
+      .leftJoinAndSelect('pi.serviceItem', 'si')
+      .where('p.id = :id', { id })
+      .andWhere('p.isActive = true')
+      .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE })
+      .andWhere('v.deletedAt IS NULL')
+      .getOne();
+    if (!p) throw new NotFoundException('Paket tidak ditemukan');
+
+    return {
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      concept: p.concept,
+      price: p.price,
+      priceUnit: p.priceUnit,
+      imageUrl: p.imageUrl,
+      minGuests: p.minGuests,
+      maxGuests: p.maxGuests,
+      vendor: {
+        id: p.vendor.id,
+        storeName: p.vendor.storeName,
+        city: p.vendor.city,
+        logoUrl: p.vendor.logoUrl,
+        ratingAvg: p.vendor.ratingAvg,
+        reviewCount: p.vendor.reviewCount,
+      },
+      facilities: p.packageItems
+        .filter((pi) => pi.serviceItem)
+        .map((pi) => ({ id: pi.serviceItem.id, name: pi.serviceItem.name, description: pi.serviceItem.description })),
+    };
   }
 
   /** Jika ada planId, budget/tamu/konsep diambil dari rencana. Parameter query menimpa nilai rencana. */
@@ -93,6 +132,7 @@ export class RecommendationsService {
       minGuests: p.minGuests,
       maxGuests: p.maxGuests,
       concept: p.concept,
+      priceUnit: p.priceUnit,
       imageUrl: p.imageUrl,
       vendor: {
         id: p.vendor.id,

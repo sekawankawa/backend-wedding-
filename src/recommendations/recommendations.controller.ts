@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -18,5 +18,11 @@ export class RecommendationsController {
   @Get()
   search(@CurrentUser() user: AuthUser, @Query() query: QueryRecommendationDto) {
     return this.recommendationsService.search(user.id, query);
+  }
+
+  /** GET /recommendations/packages/:id untuk layar Detail Layanan */
+  @Get('packages/:id')
+  packageDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.recommendationsService.packageDetail(id);
   }
 }
