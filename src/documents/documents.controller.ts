@@ -1,19 +1,4 @@
-// documents/documents.controller.ts
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Query,
-  UploadedFile,
-  UseInterceptors,
-  Res,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UseInterceptors, Res} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
@@ -62,6 +47,12 @@ export class DocumentsController {
     return this.documentsService.createTask(user.id, dto);
   }
 
+  /** Layar Dokumen: progres gabungan, berkas pernikahan, dan validasi akhir booking */
+  @Get('overview')
+  overview(@CurrentUser() user: AuthUser, @Query('planId', ParseUUIDPipe) planId: string) {
+    return this.documentsService.overview(user.id, planId);
+  }
+
   @Get('tasks')
   listTasks(@CurrentUser() user: AuthUser, @Query('planId', ParseUUIDPipe) planId: string) {
     return this.documentsService.listTasks(user.id, planId);
@@ -94,6 +85,16 @@ export class DocumentsController {
     return this.documentsService.uploadDocumentScan(user.id, dto, file);
   }
 
+  /** Tombol "Lihat hasil" pada berkas yang sudah dipindai */
+  @Get('scans/:id/file')
+  async getScanFile(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ): Promise<void> {
+    this.stream(response, await this.documentsService.getScanFile(user.id, id));
+  }
+
   // ---- arsip bukti transaksi
 
   @Post('receipts')
@@ -116,6 +117,16 @@ export class DocumentsController {
   @Get('receipts')
   listReceipts(@CurrentUser() user: AuthUser, @Query('planId', ParseUUIDPipe) planId: string) {
     return this.documentsService.listReceipts(user.id, planId);
+  }
+
+  /** Tombol "Lihat hasil" pada bukti transfer milik rencana user */
+  @Get('receipts/:id/file')
+  async getReceiptFile(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ): Promise<void> {
+    this.stream(response, await this.documentsService.getReceiptFile(user.id, id));
   }
 
   // ---- akses vendor: daftar bukti, file privat, dan validasi manual
@@ -159,5 +170,15 @@ export class DocumentsController {
     @Body() dto: ConfirmReceiptDto,
   ) {
     return this.documentsService.confirmReceipt(user.id, id, dto);
+  }
+
+  private stream(response: Response, file: { path: string; mimeType: string }) {
+    response.setHeader('Content-Type', file.mimeType);
+    response.setHeader('Content-Disposition', 'inline');
+    const stream = createReadStream(file.path);
+    stream.on('error', () => {
+      if (!response.headersSent) response.status(404).end();
+    });
+    stream.pipe(response);
   }
 }

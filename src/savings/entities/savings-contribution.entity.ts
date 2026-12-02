@@ -24,8 +24,8 @@ export class SavingsContribution extends AppBaseEntity {
   @Column({ type: 'decimal', precision: 14, scale: 2, transformer: decimalTransformer })
   amount: number;
 
-  @Column({ name: 'contributed_at', type: 'date' })
-  contributedAt: string;
+   @Column({ name: 'contributed_at', type: 'timestamptz' })
+    contributedAt: Date;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   description: string | null;

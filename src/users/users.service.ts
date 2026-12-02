@@ -45,6 +45,28 @@ export class UsersService {
     return user;
   }
 
+  /**
+   * Login dengan email (mengandung @) atau nama lengkap.
+   * Nama dicocokkan persis tanpa membedakan huruf besar kecil. Jika lebih dari satu akun memakai
+   * nama yang sama, hasilnya `ambiguous` supaya tidak salah masuk ke akun orang lain.
+   */
+  async findForLogin(identifier: string): Promise<{ user: User | null; ambiguous: boolean }> {
+    const value = identifier.trim();
+    if (value.includes('@')) {
+      return { user: await this.findByEmailWithSecrets(value.toLowerCase()), ambiguous: false };
+    }
+    const matches = await this.users
+      .createQueryBuilder('u')
+      .addSelect(['u.passwordHash', 'u.refreshTokenHash'])
+      .where('LOWER(u.name) = LOWER(:name)', { name: value })
+      .andWhere('u.isActive = true')
+      .take(2)
+      .getMany();
+    return matches.length === 1
+      ? { user: matches[0], ambiguous: false }
+      : { user: null, ambiguous: matches.length > 1 };
+  }
+
   findByEmail(email: string) {
     return this.users.findOne({ where: { email } });
   }
