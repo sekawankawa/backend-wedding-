@@ -1,8 +1,11 @@
+import { rm } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto.js';
 import { paginate } from '../common/utils/paginate.js';
+import { publicUrl } from '../common/utils/upload.js';
 import type { CreatePackageDto } from './dto/create-package.dto.js';
 import type { UpdatePackageDto } from './dto/update-package.dto.js';
 import { PackageItem } from './entities/package-item.entity.js';
@@ -79,6 +82,33 @@ export class PackagesService {
   async remove(userId: string, id: string) {
     const pkg = await this.findOne(userId, id);
     await this.packages.softRemove(pkg);
+  }
+
+  /** Foto utama paket. Foto lama dihapus dari disk. */
+  async setImage(userId: string, id: string, file?: Express.Multer.File) {
+    if (!file) throw new BadRequestException('File gambar (jpg, png, webp; maks 5 MB) wajib diunggah');
+    try {
+      const pkg = await this.findOne(userId, id); // 404 jika bukan paket vendor ini
+      await this.packages.update(id, { imageUrl: publicUrl('packages', file) });
+      await this.removeStoredImage(pkg.imageUrl);
+    } catch (err) {
+      await rm(file.path, { force: true }); // jangan tinggalkan file yatim
+      throw err;
+    }
+    return this.findOne(userId, id);
+  }
+
+  async removeImage(userId: string, id: string) {
+    const pkg = await this.findOne(userId, id);
+    await this.packages.update(id, { imageUrl: null });
+    await this.removeStoredImage(pkg.imageUrl);
+    return this.findOne(userId, id);
+  }
+
+  /** imageUrl berbentuk /uploads/packages/<file>. basename() mencegah path keluar dari folder uploads. */
+  private async removeStoredImage(imageUrl: string | null) {
+    if (!imageUrl?.startsWith('/uploads/packages/')) return;
+    await rm(join(process.cwd(), 'uploads', 'public', 'packages', basename(imageUrl)), { force: true });
   }
 
   private assertGuestRange(min?: number, max?: number) {
