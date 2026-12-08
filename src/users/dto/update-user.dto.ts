@@ -1,5 +1,6 @@
-import { IsDateString, IsEnum, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Gender } from '../../common/enums/index.js';
+import { Type } from 'class-transformer';
 
 export class UpdateUserDto {
   @IsOptional()
@@ -19,8 +20,11 @@ export class UpdateUserDto {
   readonly phone?: string;
 
   @IsOptional()
-  @IsDateString({}, { message: 'Tanggal lahir harus berupa tanggal yang valid' })
-  readonly birthDate?: string;
+  @Type(() => Number)
+  @IsInt({ message: 'Usia harus berupa angka' })
+  @Min(19, { message: 'Usia minimal 19 tahun' })
+  @Max(50, { message: 'Usia maksimal 50 tahun' })
+  readonly age?: number;
 
   @IsOptional()
   @IsEnum(Gender, { message: 'Gender memiliki nilai yang tidak valid' })
