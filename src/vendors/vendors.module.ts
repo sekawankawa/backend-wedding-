@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { PackageItem } from './entities/package-item.entity.js';
 import { Package } from './entities/package.entity.js';
@@ -21,6 +22,7 @@ import { VendorsService } from './vendors.service.js';
     TypeOrmModule.forFeature([Vendor, ServiceCategory, ServiceItem, Package, PackageItem]),
     UsersModule,
     AuthModule,
+    NotificationsModule,
   ],
   controllers: [VendorsController, ServiceItemsController, PackagesController, ServiceCategoriesController],
   providers: [VendorsService, ServiceItemsService, PackagesService, ServiceCategoriesService],

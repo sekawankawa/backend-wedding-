@@ -2,14 +2,17 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { AuthService } from '../auth/auth.service.js';
-import { Role, VerificationStatus } from '../common/enums/index.js';
+import { NotificationType, Role, VerificationStatus } from '../common/enums/index.js';
 import { paginate } from '../common/utils/paginate.js';
 import { hashPassword } from '../common/utils/password.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { UsersService } from '../users/users.service.js';
 import type { QueryVendorDto } from './dto/query-vendor.dto.js';
 import type { RegisterVendorDto } from './dto/register-vendor.dto.js';
 import type { UpdateVendorDto } from './dto/update-vendor.dto.js';
 import type { VerifyVendorDto } from './dto/verify-vendor.dto.js';
+import { Package } from './entities/package.entity.js';
+import { ServiceItem } from './entities/service-item.entity.js';
 import { Vendor } from './entities/vendor.entity.js';
 
 @Injectable()
@@ -19,6 +22,9 @@ export class VendorsService {
     private readonly dataSource: DataSource,
     private readonly usersService: UsersService,
     private readonly authService: AuthService,
+    private readonly notifications: NotificationsService,
+    @InjectRepository(ServiceItem) private readonly serviceItems: Repository<ServiceItem>,
+    @InjectRepository(Package) private readonly packages: Repository<Package>,
   ) {}
 
   /** Mitra mendaftar: membuat akun (role vendor) + profil toko berstatus pending, dalam satu transaksi. */
@@ -42,6 +48,13 @@ export class VendorsService {
         }),
       );
       return { user, vendor };
+    });
+
+    await this.notifications.notify(await this.usersService.findActiveAdminIds(), {
+      type: NotificationType.SYSTEM,
+      title: 'Mitra baru menunggu verifikasi',
+      body: `${vendor.storeName} (${vendor.city}) mendaftar sebagai mitra`,
+      data: { vendorId: vendor.id },
     });
 
     const auth = await this.authService.issueTokens(user);
@@ -102,7 +115,56 @@ export class VendorsService {
     vendor.rejectionReason = dto.status === VerificationStatus.REJECTED ? (dto.rejectionReason ?? null) : null;
     vendor.verifiedAt = new Date();
     vendor.verifiedById = adminId;
-    return this.vendors.save(vendor);
+    const saved = await this.vendors.save(vendor);
+
+    const approved = dto.status === VerificationStatus.ACTIVE;
+    await this.notifications.notify(vendor.userId, {
+      type: NotificationType.SYSTEM,
+      title: approved ? 'Pendaftaran mitra disetujui' : 'Pendaftaran mitra ditolak',
+      body: approved
+        ? 'Selamat! Akun mitramu sudah aktif. Kamu bisa mulai membuat layanan dan paket.'
+        : `Pendaftaran mitramu ditolak${vendor.rejectionReason ? `: ${vendor.rejectionReason}` : '.'}`,
+      data: { vendorId: vendor.id },
+    });
+    return saved;
+  }
+
+  /** Katalog layanan dan paket milik satu vendor (termasuk yang nonaktif), untuk bahan verifikasi admin. */
+  async catalog(id: string) {
+    const vendor = await this.findOne(id);
+    const [items, packages] = await Promise.all([
+      this.serviceItems.find({ where: { vendorId: id }, relations: { category: true }, order: { createdAt: 'ASC' } }),
+      this.packages.find({
+        where: { vendorId: id },
+        relations: { packageItems: { serviceItem: true } },
+        order: { createdAt: 'ASC' },
+      }),
+    ]);
+    return {
+      vendor: { id: vendor.id, storeName: vendor.storeName, verificationStatus: vendor.verificationStatus },
+      serviceItems: items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        description: i.description,
+        category: i.category ? { id: i.category.id, name: i.category.name } : null,
+        price: i.price,
+        unit: i.unit,
+        isActive: i.isActive,
+      })),
+      packages: packages.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        concept: p.concept,
+        price: p.price,
+        priceUnit: p.priceUnit,
+        imageUrl: p.imageUrl,
+        minGuests: p.minGuests,
+        maxGuests: p.maxGuests,
+        isActive: p.isActive,
+        items: p.packageItems.filter((pi) => pi.serviceItem).map((pi) => ({ id: pi.serviceItem.id, name: pi.serviceItem.name })),
+      })),
+    };
   }
 
   async countByStatus(): Promise<Record<string, number>> {

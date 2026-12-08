@@ -82,6 +82,20 @@ export class ReviewsService {
     });
   }
 
+  /** Dipakai moderasi admin: hapus ulasan, hitung ulang rating vendor, dan beri tahu pengulas. */
+  async deleteAsAdmin(review: Review, reason?: string) {
+    await this.dataSource.transaction(async (m) => {
+      await m.delete(Review, review.id);
+      await this.recomputeVendor(m, review.vendorId);
+    });
+    await this.notifications.notify(review.userId, {
+      type: NotificationType.REVIEW,
+      title: 'Ulasanmu dihapus',
+      body: reason ? `Ulasanmu dihapus oleh admin: ${reason}` : 'Ulasanmu dihapus oleh admin karena melanggar ketentuan',
+      data: { vendorId: review.vendorId },
+    });
+  }
+
   /** Rata-rata dan jumlah ulasan disimpan di vendor supaya daftar rekomendasi tidak perlu menghitung ulang. */
   private async recomputeVendor(m: EntityManager, vendorId: string) {
     const row = await m

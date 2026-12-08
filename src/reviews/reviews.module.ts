@@ -1,4 +1,3 @@
-// reviews/reviews.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Deal } from '../deals/entities/deal.entity.js';
@@ -12,5 +11,6 @@ import { ReviewsService } from './reviews.service.js';
   imports: [TypeOrmModule.forFeature([Review, Deal]), PlansModule, NotificationsModule],
   controllers: [ReviewsController],
   providers: [ReviewsService],
+  exports: [ReviewsService],
 })
 export class ReviewsModule {}

@@ -45,7 +45,7 @@ import { VendorDashboardModule } from './vendor-dashboard/vendor-dashboard.modul
         password: config.get<string>('DB_PASSWORD', 'secret'),
         database: config.get<string>('DB_DATABASE', 'weddingbe'),
         entities: ALL_ENTITIES,
-        synchronize: config.get<string>('NODE_ENV') !== 'production',
+        synchronize: false,
       }),
     }),
 

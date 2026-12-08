@@ -41,8 +41,8 @@ export class User extends AppSoftDeleteEntity {
   @Column({ name: 'avatar_url', type: 'varchar', length: 255, nullable: true })
   avatarUrl: string | null;
 
-  @Column({ name: 'birth_date', type: 'date', nullable: true })
-  birthDate: string | null;
+ @Column({ name: 'birth_year', type: 'smallint', nullable: true })
+  birthYear: number | null;
 
   @Column({ type: 'varchar', length: 10, nullable: true })
   gender: Gender | null;

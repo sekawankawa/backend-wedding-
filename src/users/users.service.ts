@@ -22,14 +22,24 @@ export interface CreateUserInput {
   termsAcceptedAt?: Date | null;
 }
 
-const calcAge = (birthDate: string | null) => {
+const calcAgeFromBirthDate = (birthDate: string | Date | null | undefined): number | null => {
   if (!birthDate) return null;
-  const b = new Date(birthDate);
+  const b = birthDate instanceof Date ? birthDate : new Date(birthDate);
+  if (Number.isNaN(b.getTime())) return null;
   const now = new Date();
   let age = now.getFullYear() - b.getFullYear();
   const m = now.getMonth() - b.getMonth();
   if (m < 0 || (m === 0 && now.getDate() < b.getDate())) age--;
   return age;
+};
+
+const calcAgeFromBirthYear = (birthYear: number | null | undefined): number | null =>
+  birthYear ? new Date().getFullYear() - birthYear : null;
+
+const calcAge = (user: { birthDate?: string | Date | null; birthYear?: number | null }): number | null => {
+  const fromDate = calcAgeFromBirthDate(user.birthDate);
+  if (fromDate !== null) return fromDate;
+  return calcAgeFromBirthYear(user.birthYear);
 };
 
 @Injectable()
@@ -46,9 +56,9 @@ export class UsersService {
   }
 
   /**
-   * Login dengan email (mengandung @) atau nama lengkap.
-   * Nama dicocokkan persis tanpa membedakan huruf besar kecil. Jika lebih dari satu akun memakai
-   * nama yang sama, hasilnya `ambiguous` supaya tidak salah masuk ke akun orang lain.
+- Login dengan email (mengandung @) atau nama lengkap.
+- Nama dicocokkan persis tanpa membedakan huruf besar kecil. Jika lebih dari satu akun memakai
+- nama yang sama, hasilnya `ambiguous` supaya tidak salah masuk ke akun orang lain.
    */
   async findForLogin(identifier: string): Promise<{ user: User | null; ambiguous: boolean }> {
     const value = identifier.trim();
@@ -98,15 +108,19 @@ export class UsersService {
     }
   }
 
-  /** Profil untuk layar "Profil Saya", lengkap dengan usia yang dihitung dari tanggal lahir. */
+  /** Profil untuk layar "Profil Saya", lengkap dengan usia yang dihitung dari tanggal lahir atau tahun lahir. */
   async getProfile(id: string) {
     const user = await this.findById(id);
-    return { ...user, age: calcAge(user.birthDate) };
+    return { ...user, age: calcAge(user) };
   }
 
-  async updateProfile(id: string, dto: UpdateUserDto): Promise<User> {
+  async updateProfile(id: string, dto: UpdateUserDto & { age?: number }): Promise<User> {
     const user = await this.findById(id);
-    Object.assign(user, dto);
+    const { age, ...rest } = dto;
+    Object.assign(user, rest);
+    if (age !== undefined) {
+      (user as User & { birthYear?: number }).birthYear = new Date().getFullYear() - age;
+    }
     return this.users.save(user);
   }
 
@@ -171,6 +185,12 @@ export class UsersService {
     user.isActive = isActive;
     if (!isActive) user.refreshTokenHash = null; // paksa logout
     return this.users.save(user);
+  }
+
+  /** ID semua admin aktif, untuk notifikasi (mis. mitra baru menunggu verifikasi). */
+  async findActiveAdminIds(): Promise<string[]> {
+    const admins = await this.users.find({ where: { role: Role.ADMIN, isActive: true }, select: { id: true } });
+    return admins.map((a) => a.id);
   }
 
   async countByRole(): Promise<Record<string, number>> {
