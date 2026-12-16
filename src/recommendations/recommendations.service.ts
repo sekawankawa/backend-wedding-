@@ -15,7 +15,7 @@ interface SearchContext {
   remaining: number | null;
 }
 
-const VENDOR_COLUMNS = ['v.id', 'v.storeName', 'v.city', 'v.logoUrl', 'v.ratingAvg', 'v.reviewCount'];
+const VENDOR_COLUMNS = ['v.id', 'v.storeName', 'v.city', 'v.logoUrl', 'v.ratingAvg', 'v.reviewCount', 'v.isWo'];
 
 @Injectable()
 export class RecommendationsService {
@@ -67,6 +67,7 @@ export class RecommendationsService {
         logoUrl: p.vendor.logoUrl,
         ratingAvg: p.vendor.ratingAvg,
         reviewCount: p.vendor.reviewCount,
+        isWo: p.vendor.isWo,
       },
       facilities: p.packageItems
         .filter((pi) => pi.serviceItem)
@@ -141,6 +142,7 @@ export class RecommendationsService {
         logoUrl: p.vendor.logoUrl,
         ratingAvg: p.vendor.ratingAvg,
         reviewCount: p.vendor.reviewCount,
+        isWo: p.vendor.isWo,
       },
       items: p.packageItems
         .filter((pi) => pi.serviceItem)
@@ -187,6 +189,7 @@ export class RecommendationsService {
         logoUrl: i.vendor.logoUrl,
         ratingAvg: i.vendor.ratingAvg,
         reviewCount: i.vendor.reviewCount,
+        isWo: i.vendor.isWo,
       },
       exceedsBudget: ctx.remaining !== null && i.price > ctx.remaining,
     }));

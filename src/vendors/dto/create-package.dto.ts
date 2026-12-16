@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import {ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min} from 'class-validator';
+import {ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min} from 'class-validator';
 
 export class CreatePackageDto {
   @IsString({ message: "Nama harus berupa teks" })
@@ -48,4 +48,11 @@ export class CreatePackageDto {
   @ArrayUnique({ message: "Daftar ID layanan tidak boleh memiliki data duplikat" })
   @IsUUID('all', { each: true, message: 'Daftar ID layanan harus berupa UUID yang valid' })
   readonly serviceItemIds: string[];
+
+  @IsOptional()
+  @IsArray({ message: 'Tag harus berupa daftar' })
+  @ArrayMaxSize(10, { message: 'Tag maksimal 10' })
+  @IsString({ each: true, message: 'Setiap tag harus berupa teks' })
+  @MaxLength(30, { each: true, message: 'Setiap tag maksimal 30 karakter' })
+  readonly tags?: string[];
 }

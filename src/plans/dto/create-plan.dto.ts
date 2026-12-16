@@ -1,7 +1,7 @@
 import { Type } from 'class-transformer';
 import { IsDateString, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
-/** Semua isian wizard opsional: boleh dilewati dan diisi bertahap. */
+
 export class CreatePlanDto {
   @IsString({ message: "Judul harus berupa teks" })
   @MaxLength(150, { message: "Judul maksimal 150 karakter" })
@@ -37,4 +37,14 @@ export class CreatePlanDto {
   @IsString({ message: 'Kota harus berupa teks' })
   @MaxLength(100, { message: 'Kota maksimal 100 karakter' })
   readonly city?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Tema harus berupa teks' })
+  @MaxLength(100, { message: 'Tema maksimal 100 karakter' })
+  readonly dreamTheme?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Catatan harus berupa teks' })
+  @MaxLength(1000, { message: 'Catatan maksimal 1000 karakter' })
+  readonly dreamNotes?: string;
 }

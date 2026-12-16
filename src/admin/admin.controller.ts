@@ -16,6 +16,7 @@ import { AdminAuditService } from './admin-audit.service.js';
 import { AdminDealsService } from './admin-deals.service.js';
 import { AdminReviewsService } from './admin-reviews.service.js';
 import { AdminStatsService } from './admin-stats.service.js';
+import { AdminWoService } from './admin-wo.service.js';
 import {
   DeleteReviewQueryDto,
   QueryAdminDealDto,
@@ -24,6 +25,7 @@ import {
   QueryAuditDto,
   QueryTrendDto,
 } from './dto/admin.dto.js';
+import { SetWoDto } from './dto/set-wo.dto.js';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -37,6 +39,7 @@ export class AdminController {
     private readonly reviewsService: AdminReviewsService,
     private readonly statsService: AdminStatsService,
     private readonly auditService: AdminAuditService,
+    private readonly woService: AdminWoService,
   ) {}
 
   // ---- verifikasi vendor (halaman utama dashboard admin)
@@ -63,6 +66,15 @@ export class AdminController {
     @Body() dto: VerifyVendorDto,
   ) {
     return this.vendorsService.verify(id, admin.id, dto);
+  }
+
+  @Patch('vendors/:id/wo')
+  setWo(
+    @CurrentUser() admin: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetWoDto,
+  ) {
+    return this.woService.setWo(admin.id, id, dto.isWo);
   }
 
   // ---- kelola user

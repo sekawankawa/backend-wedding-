@@ -39,6 +39,23 @@ export class WeddingPlan extends AppSoftDeleteEntity {
   @Column({ type: 'varchar', length: 100, nullable: true })
   city: string | null;
 
+  @Column({ name: 'dream_theme', type: 'varchar', length: 100, nullable: true })
+  dreamTheme: string | null;
+
+  /** Catatan opsional dari user */
+  @Column({ name: 'dream_notes', type: 'text', nullable: true })
+  dreamNotes: string | null;
+
+  /** Cache hasil ringkasan AI terakhir (tanpa daftar paket) */
+  @Column({ name: 'ai_result', type: 'jsonb', nullable: true })
+  aiResult: Record<string, unknown> | null;
+
+  @Column({ name: 'ai_input_hash', type: 'varchar', length: 64, nullable: true })
+  aiInputHash: string | null;
+
+  @Column({ name: 'ai_generated_at', type: 'timestamptz', nullable: true })
+  aiGeneratedAt: Date | null;
+
   @OneToMany(() => PlanMember, (m) => m.plan)
   members: PlanMember[];
 

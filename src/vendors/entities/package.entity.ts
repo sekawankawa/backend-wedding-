@@ -41,6 +41,9 @@ export class Package extends AppSoftDeleteEntity {
   @Column({ name: 'price_unit', type: 'varchar', length: 30, default: 'paket' })
   priceUnit: string;
 
+  @Column({ type: 'jsonb', nullable: true })
+  tags: string[] | null;
+
   @OneToMany(() => PackageItem, (pi) => pi.package, { cascade: true })
   packageItems: PackageItem[];
 }

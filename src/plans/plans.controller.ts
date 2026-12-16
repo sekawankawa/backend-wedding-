@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import {Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
@@ -9,6 +9,7 @@ import { CreatePlanDto } from './dto/create-plan.dto.js';
 import { CreatePlanNeedDto } from './dto/create-plan-need.dto.js';
 import { UpdatePlanDto } from './dto/update-plan.dto.js';
 import { UpdatePlanNeedDto } from './dto/update-plan-need.dto.js';
+import { PlanInsightService } from './plan-insight.service.js';
 import { PlansService } from './plans.service.js';
 
 @ApiTags('plans')
@@ -16,7 +17,10 @@ import { PlansService } from './plans.service.js';
 @Roles(Role.USER)
 @Controller('plans')
 export class PlansController {
-  constructor(private readonly plansService: PlansService) {}
+  constructor(
+    private readonly plansService: PlansService,
+    private readonly insightService: PlanInsightService,
+  ) {}
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreatePlanDto) {
@@ -31,6 +35,24 @@ export class PlansController {
   @Get(':id')
   findOne(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.plansService.findOne(user.id, id);
+  }
+
+  @Get(':id/insight')
+  insight(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('refresh') refresh?: string,
+  ) {
+    return this.insightService.get(user.id, id, refresh === 'true');
+  }
+
+  @Get(':id/matches')
+  matches(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.insightService.matches(user.id, id, Number(limit) || 10);
   }
 
   @Patch(':id')
