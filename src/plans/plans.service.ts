@@ -103,9 +103,9 @@ export class PlansService {
       }
 
       // 3. Buat Default Persiapan Tasks
-      const defaultTasks = buildDefaultTasks(plan.id, dto.weddingDate);
-      if (defaultTasks.length > 0) {
-        await manager.insert(Task, defaultTasks);
+     if (dto.weddingDate) {
+        const defaultTasks = buildDefaultTasks(plan.id, dto.weddingDate);
+        if (defaultTasks.length > 0) await manager.insert(Task, defaultTasks);
       }
 
       // 4. Buat Default Document Tasks (Administrasi Berkas)
@@ -148,11 +148,21 @@ export class PlansService {
     };
   }
 
-  async update(userId: string, planId: string, dto: UpdatePlanDto) {
+    async update(userId: string, planId: string, dto: UpdatePlanDto) {
     const plan = await this.assertMember(userId, planId);
     this.assertFutureDate(dto.weddingDate);
     Object.assign(plan, dto);
     await this.plans.save(plan);
+
+    // Tanggal baru diisi → buat checklist bawaan kalau rencana ini belum punya tugas sama sekali
+    if (dto.weddingDate) {
+      const taskRepo = this.dataSource.getRepository(Task);
+      if ((await taskRepo.count({ where: { planId } })) === 0) {
+        const defaults = buildDefaultTasks(planId, dto.weddingDate);
+        if (defaults.length > 0) await taskRepo.insert(defaults);
+      }
+    }
+
     return this.findOne(userId, planId);
   }
 
