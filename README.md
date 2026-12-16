@@ -150,6 +150,8 @@ Salin `.env.example` menjadi `.env`. **Jangan commit `.env` dan jangan membagika
 
 Server tetap bisa start tanpa Google, SMTP, Firebase, dan API key chatbot. Fitur terkait dinonaktifkan atau membalas 503.
 
+Untuk login Google dari aplikasi Android, isi `GOOGLE_CLIENT_ID` dengan OAuth Client ID bertipe **Web application**. Nilai ini harus sama dengan `GOOGLE_SERVER_CLIENT_ID` yang diberikan saat menjalankan Flutter karena backend memverifikasi audience ID Token. Buat juga OAuth Client ID bertipe Android di Google Cloud Console dengan package `com.example.smart_wedding_planning_system` dan SHA-1 signing certificate aplikasi.
+
 ## Arsitektur
 
 ### Struktur folder

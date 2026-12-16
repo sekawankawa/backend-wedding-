@@ -15,7 +15,7 @@ Desain visual Flutter tidak sengaja diubah: tidak ada perubahan warna, ukuran, s
 
 1. `services/api_client.dart`
    - Base URL dapat dikonfigurasi melalui `API_BASE_URL`.
-   - Default Android Emulator: `http://10.0.2.2:3000/api/v1`.
+   - Default Android Emulator: `http://192.168.0.161:3000/api/v1`.
    - Default Flutter Web: `http://localhost:3000/api/v1`.
    - Response envelope NestJS dibuka secara konsisten melalui `data`.
    - Penanganan error HTTP dan koneksi disatukan.
@@ -217,7 +217,7 @@ Salin `.env.example` menjadi `.env`, lalu isi:
 Contoh Android Emulator:
 
 ```bash
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000/api/v1 --dart-define=GOOGLE_SERVER_CLIENT_ID=YOUR_GOOGLE_WEB_CLIENT_ID
+flutter run --dart-define=API_BASE_URL=http://192.168.0.161:3000/api/v1 --dart-define=GOOGLE_SERVER_CLIENT_ID=YOUR_GOOGLE_WEB_CLIENT_ID
 ```
 
 Untuk perangkat fisik, ganti `10.0.2.2` dengan IP LAN komputer backend. Gunakan HTTPS untuk production.

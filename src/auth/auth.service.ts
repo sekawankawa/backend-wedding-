@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { BadRequestException, ForbiddenException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { JwtSignOptions } from '@nestjs/jwt';
@@ -64,18 +64,27 @@ export class AuthService {
       throw new UnauthorizedException('Akun Google tidak valid atau email belum terverifikasi');
     }
 
-    let user = await this.usersService.findByEmail(payload.email);
+    const email = payload.email.trim().toLowerCase();
+    let user = await this.usersService.findByEmail(email);
 
     if (!user) {
-      user = await this.usersService.create({
-        name: payload.name ?? payload.email.split('@')[0],
-        email: payload.email,
-        // Hash acak agar akun OAuth tidak memiliki password kosong yang bisa ditebak
-        passwordHash: await hashPassword(randomBytes(32).toString('hex')),
-        role: Role.USER,
-        termsAcceptedAt: new Date(),
-      });
-    } else if (!user.isActive) {
+      try {
+        user = await this.usersService.create({
+          name: payload.name ?? email.split('@')[0],
+          email,
+          // Hash acak agar akun OAuth tidak memiliki password kosong yang bisa ditebak
+          passwordHash: await hashPassword(randomBytes(32).toString('hex')),
+          role: Role.USER,
+          termsAcceptedAt: new Date(),
+        });
+      } catch (error) {
+        if (!(error instanceof ConflictException)) throw error;
+        user = await this.usersService.findByEmail(email);
+        if (!user) throw error;
+      }
+    }
+
+    if (!user.isActive) {
       throw new ForbiddenException('Akun dinonaktifkan');
     }
 

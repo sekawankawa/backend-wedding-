@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -8,15 +8,29 @@ import { MailService } from '../mail/mail.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AuthService } from './auth.service.js';
 
+const googleClient = vi.hoisted(() => ({
+  verifyIdToken: vi.fn(),
+}));
+
+vi.mock('google-auth-library', () => ({
+  OAuth2Client: class {
+    verifyIdToken(...args: unknown[]) {
+      return googleClient.verifyIdToken(...args);
+    }
+  },
+}));
+
 const ENV: Record<string, string> = {
   JWT_ACCESS_SECRET: 'a'.repeat(40),
   JWT_REFRESH_SECRET: 'b'.repeat(40),
+  GOOGLE_CLIENT_ID: 'web-client-id-for-test',
 };
 
 describe('AuthService', () => {
   let service: AuthService;
   const users = {
     create: vi.fn(),
+    findByEmail: vi.fn(),
     findForLogin: vi.fn(),
     findByIdWithRefreshHash: vi.fn(),
     setRefreshTokenHash: vi.fn(),
@@ -43,6 +57,100 @@ describe('AuthService', () => {
   });
 
   const baseUser = { id: 'u1', name: 'Budi', email: 'budi@test.com', role: Role.USER, isActive: true };
+
+  describe('googleLogin', () => {
+    it('memverifikasi token dengan audience Web Client dan login ke akun yang sudah ada', async () => {
+      googleClient.verifyIdToken.mockResolvedValue({
+        getPayload: () => ({
+          email: 'Budi@Test.com',
+          email_verified: true,
+          name: 'Budi',
+        }),
+      });
+      users.findByEmail.mockResolvedValue(baseUser);
+
+      const result = await service.googleLogin({ idToken: 'google-id-token' });
+
+      expect(googleClient.verifyIdToken).toHaveBeenCalledWith({
+        idToken: 'google-id-token',
+        audience: 'web-client-id-for-test',
+      });
+      expect(users.findByEmail).toHaveBeenCalledWith('budi@test.com');
+      expect(users.create).not.toHaveBeenCalled();
+      expect(result.user).toEqual({
+        id: 'u1',
+        name: 'Budi',
+        email: 'budi@test.com',
+        role: Role.USER,
+      });
+      expect(result.accessToken).toBeTruthy();
+      expect(result.refreshToken).toBeTruthy();
+    });
+
+    it('membuat akun user terverifikasi ketika belum ada', async () => {
+      googleClient.verifyIdToken.mockResolvedValue({
+        getPayload: () => ({
+          email: 'newuser@test.com',
+          email_verified: true,
+          name: 'New User',
+        }),
+      });
+      users.findByEmail.mockResolvedValue(null);
+      users.create.mockImplementation(async (input) => ({ ...baseUser, ...input, id: 'u2' }));
+
+      const result = await service.googleLogin({ idToken: 'google-id-token' });
+      const [createInput] = users.create.mock.calls[0];
+
+      expect(createInput).toMatchObject({
+        name: 'New User',
+        email: 'newuser@test.com',
+        role: Role.USER,
+        termsAcceptedAt: expect.any(Date),
+      });
+      expect(createInput.passwordHash).toMatch(/^\$2[aby]\$/);
+      expect(result.user.id).toBe('u2');
+    });
+
+    it('menggunakan akun yang dibuat request serentak, bukan membuat akun duplikat', async () => {
+      googleClient.verifyIdToken.mockResolvedValue({
+        getPayload: () => ({
+          email: 'budi@test.com',
+          email_verified: true,
+          name: 'Budi',
+        }),
+      });
+      users.findByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(baseUser);
+      users.create.mockRejectedValue(new ConflictException('Email sudah terdaftar'));
+
+      const result = await service.googleLogin({ idToken: 'google-id-token' });
+
+      expect(users.create).toHaveBeenCalledOnce();
+      expect(users.findByEmail).toHaveBeenCalledTimes(2);
+      expect(result.user.id).toBe('u1');
+    });
+
+    it('menolak email Google yang belum diverifikasi', async () => {
+      googleClient.verifyIdToken.mockResolvedValue({
+        getPayload: () => ({
+          email: 'budi@test.com',
+          email_verified: false,
+        }),
+      });
+
+      await expect(service.googleLogin({ idToken: 'google-id-token' })).rejects.toThrow(
+        new UnauthorizedException('Akun Google tidak valid atau email belum terverifikasi'),
+      );
+      expect(users.create).not.toHaveBeenCalled();
+    });
+
+    it('menolak token Google yang gagal diverifikasi', async () => {
+      googleClient.verifyIdToken.mockRejectedValue(new Error('invalid token'));
+
+      await expect(service.googleLogin({ idToken: 'invalid-token' })).rejects.toThrow(
+        new UnauthorizedException('Token Google tidak valid'),
+      );
+    });
+  });
 
   it('register selalu membuat role user dan menyimpan password sebagai hash', async () => {
     users.create.mockImplementation(async (input) => ({ ...baseUser, ...input, id: 'u1' }));
