@@ -60,12 +60,14 @@ export class AdminController {
   }
 
   @Patch('vendors/:id/verify')
-  verifyVendor(
+  async verifyVendor(
     @CurrentUser() admin: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: VerifyVendorDto,
   ) {
-    return this.vendorsService.verify(id, admin.id, dto);
+    const result = await this.vendorsService.verify(id, admin.id, dto);
+    await this.auditService.log(admin.id, 'vendor.verify', 'vendor', id, { ...dto });
+    return result;
   }
 
   @Patch('vendors/:id/wo')
@@ -84,8 +86,20 @@ export class AdminController {
   }
 
   @Patch('users/:id/active')
-  setUserActive(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetActiveDto) {
-    return this.usersService.setActive(id, dto.isActive);
+  async setUserActive(
+    @CurrentUser() admin: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetActiveDto,
+  ) {
+    const result = await this.usersService.setActive(id, dto.isActive);
+    await this.auditService.log(
+      admin.id,
+      dto.isActive ? 'user.activate' : 'user.deactivate',
+      'user',
+      id,
+      null,
+    );
+    return result;
   }
 
   // ---- statistik

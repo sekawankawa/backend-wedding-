@@ -7,6 +7,7 @@ import { PlanNeed } from '../../plans/entities/plan-need.entity.js';
 import { Vendor } from '../../vendors/entities/vendor.entity.js';
 import { Conversation } from '../../chat/entities/conversation.entity.js';
 import { Package } from '../../vendors/entities/package.entity.js';
+import { ServiceItem } from '../../vendors/entities/service-item.entity.js';
 import { Schedule } from '../../scheduler/entities/schedule.entity.js';
 
 @Index('uq_deals_booking_code', ['bookingCode'], { unique: true })
@@ -42,6 +43,13 @@ export class Deal extends AppBaseEntity {
   @ManyToOne(() => Package, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'package_id' })
   package: Relation<Package> | null;
+
+  @Column({ name: 'service_item_id', type: 'uuid', nullable: true })
+  serviceItemId: string | null;
+
+  @ManyToOne(() => ServiceItem, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'service_item_id' })
+  serviceItem: Relation<ServiceItem> | null;
 
   /** Nomor booking, mis. WDP-0019. Null untuk deal lama. */
   @Column({ name: 'booking_code', type: 'varchar', length: 20, nullable: true })

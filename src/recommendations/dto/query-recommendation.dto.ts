@@ -1,5 +1,5 @@
-import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Min } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto.js';
 import { RecommendationMode, RecommendationSort } from '../../common/enums/index.js';
 
@@ -45,4 +45,9 @@ export class QueryRecommendationDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(RecommendationSort, { message: 'Urutan memiliki nilai yang tidak valid' })
   readonly sort?: RecommendationSort;
+
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean({ message: 'Filter WO harus true atau false' })
+  readonly wo?: boolean;
 }

@@ -11,6 +11,7 @@ import { PlanInsightService } from './plan-insight.service.js';
 import { PlanMatchService } from './plan-match.service.js';
 import { PlansController } from './plans.controller.js';
 import { PlansService } from './plans.service.js';
+import { ServiceItem } from '../vendors/entities/service-item.entity.js';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { PlansService } from './plans.service.js';
       ServiceCategory,
       Deal,
       Package,
+      ServiceItem
     ]),
     UsersModule,
   ],

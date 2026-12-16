@@ -47,7 +47,7 @@ export class WeddingPlan extends AppSoftDeleteEntity {
   dreamNotes: string | null;
 
   /** Cache hasil ringkasan AI terakhir (tanpa daftar paket) */
-  @Column({ name: 'ai_result', type: 'jsonb', nullable: true })
+  @Column({ name: 'ai_result', type: 'jsonb', nullable: true, select: false })
   aiResult: Record<string, unknown> | null;
 
   @Column({ name: 'ai_input_hash', type: 'varchar', length: 64, nullable: true })

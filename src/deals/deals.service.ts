@@ -16,6 +16,7 @@ import { PlanNeed } from '../plans/entities/plan-need.entity.js';
 import { PlansService } from '../plans/plans.service.js';
 import { Schedule } from '../scheduler/entities/schedule.entity.js';
 import { Package } from '../vendors/entities/package.entity.js';
+import { ServiceItem } from '../vendors/entities/service-item.entity.js';
 import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
 import { VendorsService } from '../vendors/vendors.service.js';
 import { BookingCodeService } from '../bookings/booking-code.service.js';
@@ -35,6 +36,7 @@ export class DealsService {
     @InjectRepository(Conversation) private readonly conversations: Repository<Conversation>,
     @InjectRepository(PlanNeed) private readonly needs: Repository<PlanNeed>,
     @InjectRepository(Package) private readonly packages: Repository<Package>,
+    @InjectRepository(ServiceItem) private readonly serviceItems: Repository<ServiceItem>,
     @InjectRepository(Receipt) private readonly receipts: Repository<Receipt>,
     @InjectRepository(VendorBlockedDate) private readonly blocked: Repository<VendorBlockedDate>,
     private readonly plansService: PlansService,
@@ -47,19 +49,31 @@ export class DealsService {
 
   /** "Booking Sekarang" / form booking 3 langkah. Ruang chat dibuat otomatis jika belum ada. */
   async create(userId: string, dto: CreateDealDto) {
+    if (dto.packageId && dto.serviceItemId) {
+      throw new BadRequestException('Pilih paket atau layanan satuan, tidak boleh keduanya');
+    }
+
     let pkg: Package | null = null;
+    let item: ServiceItem | null = null;
     if (dto.packageId) {
       pkg = await this.packages.findOne({ where: { id: dto.packageId, isActive: true } });
       if (!pkg) throw new NotFoundException('Paket tidak ditemukan');
     }
+    if (dto.serviceItemId) {
+      item = await this.serviceItems.findOne({ where: { id: dto.serviceItemId, isActive: true } });
+      if (!item) throw new NotFoundException('Layanan tidak ditemukan');
+    }
+    const offer = pkg ?? item;
 
     let conversationId = dto.conversationId;
     if (!conversationId) {
-      if (!pkg) throw new BadRequestException('Isi conversationId atau packageId');
+      if (!offer) throw new BadRequestException('Isi conversationId, packageId, atau serviceItemId');
       const n = await this.needs.findOne({ where: { id: dto.planNeedId } });
       if (!n) throw new NotFoundException('Kebutuhan tidak ditemukan');
       await this.plansService.assertMember(userId, n.planId);
-      conversationId = (await this.chatService.getOrCreate(n.planId, pkg.vendorId, pkg.id)).id;
+      conversationId = (
+        await this.chatService.getOrCreate(n.planId, offer.vendorId, pkg?.id ?? null)
+      ).id;
     }
 
     const conversation = await this.conversations.findOne({
@@ -69,11 +83,11 @@ export class DealsService {
     if (!conversation) throw new NotFoundException('Percakapan tidak ditemukan');
     await this.plansService.assertMember(userId, conversation.planId);
 
-    if (pkg && pkg.vendorId !== conversation.vendorId) {
-      throw new BadRequestException('Paket bukan milik vendor percakapan ini');
+    if (offer && offer.vendorId !== conversation.vendorId) {
+      throw new BadRequestException('Paket/layanan bukan milik vendor percakapan ini');
     }
-    const amount = dto.amount ?? pkg?.price;
-    if (amount === undefined) throw new BadRequestException('Jumlah wajib diisi jika tidak memilih paket');
+    const amount = dto.amount ?? offer?.price;
+    if (amount === undefined) throw new BadRequestException('Jumlah wajib diisi jika tidak memilih paket atau layanan');
 
     // kapasitas paket ("Maksimal 500 tamu")
     if (pkg?.maxGuests && dto.guestCount > pkg.maxGuests) {
@@ -108,6 +122,7 @@ export class DealsService {
           planNeedId: need.id,
           vendorId: conversation.vendorId,
           packageId: pkg?.id ?? null,
+          serviceItemId: item?.id ?? null,
           amount,
           eventDate: dto.eventDate,
           status: DealStatus.PENDING,
@@ -131,7 +146,7 @@ export class DealsService {
     await this.notifications.notify(conversation.vendor.userId, {
       type: NotificationType.DEAL,
       title: 'Permintaan booking baru',
-      body: `${deal.bookingCode}${pkg ? ` · paket ${pkg.name}` : ''} untuk tanggal ${dto.eventDate.slice(0, 10)}`,
+      body: `${deal.bookingCode}${pkg ? ` · paket ${pkg.name}` : item ? ` · layanan ${item.name}` : ''} untuk tanggal ${dto.eventDate.slice(0, 10)}`,
       data: { dealId: deal.id, conversationId: conversation.id },
     });
     return this.deals.findOneOrFail({ where: { id: deal.id } });
@@ -284,8 +299,8 @@ export class DealsService {
   }
 
   /**
-- Dipanggil cron tiap jam. Booking yang disetujui tapi tidak ada bukti bayar sampai batas waktu
-- dibatalkan otomatis. Booking dengan bukti yang masih menunggu validasi vendor tidak disentuh.
+   * Dipanggil cron tiap jam. Booking yang disetujui tapi tidak ada bukti bayar sampai batas waktu
+   * dibatalkan otomatis. Booking dengan bukti yang masih menunggu validasi vendor tidak disentuh.
    */
   async cancelExpired(): Promise<number> {
     const expired = await this.deals

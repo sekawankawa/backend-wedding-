@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { WeddingPlan } from './entities/wedding-plan.entity.js';
-import { type MatchedPackage, PlanMatchService } from './plan-match.service.js';
+import { type MatchedItem, type MatchedPackage, PlanMatchService } from './plan-match.service.js';
 import { PlansService } from './plans.service.js';
 
 export interface PlanSummary {
@@ -35,10 +35,18 @@ export class PlanInsightService {
     private readonly plansService: PlansService,
   ) {}
 
+  private loadWithAi(planId: string) {
+    return this.plans
+      .createQueryBuilder('p')
+      .addSelect('p.aiResult')
+      .where('p.id = :planId', { planId })
+      .getOneOrFail();
+  }
+
   /** GET /plans/:id/insight  (?refresh=true memaksa hitung ulang ringkasan) */
   async get(userId: string, planId: string, refresh = false) {
     await this.plansService.assertMember(userId, planId);
-    const plan = await this.plans.findOneOrFail({ where: { id: planId } });
+    const plan = await this.loadWithAi(planId);
 
     const input = {
       weddingDate: plan.weddingDate,
@@ -69,11 +77,20 @@ export class PlanInsightService {
     return { ...summary, packages, generatedAt, cached: false };
   }
 
-  /** GET /plans/:id/matches — daftar paket cocok untuk halaman pencarian */
-  async matches(userId: string, planId: string, limit = 10): Promise<MatchedPackage[]> {
+  /** GET /plans/:id/matches */
+  async matches(
+    userId: string,
+    planId: string,
+    limit = 10,
+    type: 'package' | 'item' = 'package',
+    categoryId?: string,
+  ): Promise<MatchedPackage[] | MatchedItem[]> {
     await this.plansService.assertMember(userId, planId);
     const plan = await this.plans.findOneOrFail({ where: { id: planId } });
-    return this.match.rank(plan, { limit: Math.min(Math.max(limit, 1), 30), minScore: 40 });
+    const n = Math.min(Math.max(limit, 1), 30);
+    return type === 'item'
+      ? this.match.rankItems(plan, { limit: n, categoryId })
+      : this.match.rank(plan, { limit: n, minScore: 40 });
   }
 
   private async summarize(plan: WeddingPlan, input: Record<string, unknown>): Promise<PlanSummary> {

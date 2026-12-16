@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { VerificationStatus } from '../common/enums/index.js';
 import { Package } from '../vendors/entities/package.entity.js';
+import { ServiceItem } from '../vendors/entities/service-item.entity.js';
 import { WeddingPlan } from './entities/wedding-plan.entity.js';
 
 export const AI_LABEL = 'Recommendation by AI';
@@ -16,6 +17,19 @@ export interface MatchedPackage {
   tags: string[];
   imageUrl: string | null;
   matchScore: number; // 0–100
+  reasons: string[];
+  aiRecommended: true;
+  label: string;
+  vendor: { id: string; storeName: string; city: string; isWo: boolean; ratingAvg: number };
+}
+
+export interface MatchedItem {
+  id: string;
+  name: string;
+  price: number;
+  unit: string | null;
+  category: { id: string; name: string };
+  matchScore: number;
   reasons: string[];
   aiRecommended: true;
   label: string;
@@ -42,7 +56,10 @@ const jaccard = (a: Set<string>, b: Set<string>) => {
 export class PlanMatchService {
   private readonly logger = new Logger(PlanMatchService.name);
 
-  constructor(@InjectRepository(Package) private readonly packages: Repository<Package>) {}
+  constructor(
+    @InjectRepository(Package) private readonly packages: Repository<Package>,
+    @InjectRepository(ServiceItem) private readonly serviceItems: Repository<ServiceItem>,
+  ) {}
 
   /** Paket paling cocok dengan rencana, urut skor tertinggi. */
   async rank(plan: WeddingPlan, opts: { limit?: number; minScore?: number } = {}): Promise<MatchedPackage[]> {
@@ -98,6 +115,79 @@ export class PlanMatchService {
           city: p.vendor.city,
           isWo: p.vendor.isWo,
           ratingAvg: Number(p.vendor.ratingAvg),
+        },
+      }));
+  }
+
+  /** Layanan satuan paling cocok. Item tidak punya konsep/kapasitas, jadi: anggaran (50) + tema (50). */
+  async rankItems(
+    plan: WeddingPlan,
+    opts: { limit?: number; minScore?: number; categoryId?: string } = {},
+  ): Promise<MatchedItem[]> {
+    const { limit = 5, minScore = 30, categoryId } = opts;
+
+    const qb = this.serviceItems
+      .createQueryBuilder('i')
+      .innerJoinAndSelect('i.vendor', 'v')
+      .innerJoinAndSelect('i.category', 'c')
+      .where('i.isActive = true')
+      .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE })
+      .andWhere('v.deletedAt IS NULL');
+    if (categoryId) qb.andWhere('i.categoryId = :categoryId', { categoryId });
+    // satu item tidak mungkin lebih mahal dari seluruh anggaran
+    if (plan.totalBudget > 0) qb.andWhere('i.price <= :cap', { cap: plan.totalBudget });
+
+    const candidates = await qb.take(300).getMany();
+    const planTok = tokens(`${plan.dreamTheme ?? ''} ${plan.dreamNotes ?? ''}`);
+
+    return candidates
+      .map((i) => {
+        const reasons: string[] = [];
+        let s = 0;
+        const price = Number(i.price);
+
+        // Anggaran (50): makin murah relatif terhadap anggaran, makin aman
+        if (plan.totalBudget > 0) {
+          const ratio = price / plan.totalBudget;
+          if (ratio <= 0.3) { s += 50; reasons.push('Harga ringan untuk anggaranmu'); }
+          else if (ratio <= 0.6) s += 35;
+          else s += 20;
+        } else s += 25;
+
+        // Tema dan dream (50)
+        if (!planTok.size) s += 25;
+        else {
+          const itemTok = tokens(`${i.name} ${i.description ?? ''} ${i.category?.name ?? ''}`);
+          const sim = Math.min(1, jaccard(planTok, itemTok) * 3);
+          s += 50 * sim;
+          if (sim > 0.3) reasons.push('Cocok dengan tema impianmu');
+        }
+        return { i, score: Math.min(100, Math.round(s)), reasons };
+      })
+      .filter((x) => x.score >= minScore)
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          Number(b.i.vendor.isWo) - Number(a.i.vendor.isWo) ||
+          Number(b.i.vendor.ratingAvg) - Number(b.i.vendor.ratingAvg),
+      )
+      .slice(0, limit)
+      .map(({ i, score, reasons }) => ({
+        id: i.id,
+        name: i.name,
+        price: Number(i.price),
+        unit: i.unit ?? null,
+        category: { id: i.category.id, name: i.category.name },
+        matchScore: score,
+        reasons,
+        aiRecommended: true as const,
+        label: AI_LABEL,
+        vendor: {
+          id: i.vendor.id,
+          storeName: i.vendor.storeName,
+          city: i.vendor.city,
+          isWo: i.vendor.isWo,
+          ratingAvg: Number(i.vendor.ratingAvg),
         },
       }));
   }

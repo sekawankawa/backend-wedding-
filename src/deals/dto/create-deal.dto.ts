@@ -17,6 +17,10 @@ export class CreateDealDto {
   @IsUUID('all', { message: 'ID paket harus berupa UUID yang valid' })
   readonly packageId?: string;
 
+  @IsOptional()
+  @IsUUID('all', { message: 'ID layanan harus berupa UUID yang valid' })
+  readonly serviceItemId?: string;
+
   /** Kosong = memakai harga paket */
   @IsOptional()
   @Type(() => Number)

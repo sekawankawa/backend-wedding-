@@ -121,6 +121,7 @@ export class RecommendationsService {
       );
     }
     if (query.city) qb.andWhere('v.city ILIKE :city', { city: `%${query.city}%` });
+    if (query.wo) qb.andWhere('v.isWo = true');
 
     this.applySort(qb, query.sort, 'p');
 
@@ -171,6 +172,7 @@ export class RecommendationsService {
     if (query.categoryId) qb.andWhere('i.categoryId = :categoryId', { categoryId: query.categoryId });
     if (query.maxPrice !== undefined) qb.andWhere('i.price <= :maxPrice', { maxPrice: query.maxPrice });
     if (query.city) qb.andWhere('v.city ILIKE :city', { city: `%${query.city}%` });
+    if (query.wo) qb.andWhere('v.isWo = true');
 
     this.applySort(qb, query.sort, 'i');
 
