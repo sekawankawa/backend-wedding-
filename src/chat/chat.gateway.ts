@@ -24,7 +24,7 @@ const userRoom = (userId: string) => `user:${userId}`;
  * Koneksi: io('<host>/chat', { auth: { token: '<accessToken>' } })
  *
  * Event masuk  : conversation:join, conversation:leave, message:send, message:read, typing
- * Event keluar : message:new, message:read, presence:update, typing
+ * Event keluar : message:new, message:read, conversation:updated, presence:update, typing
  *
  * Status online = user punya minimal satu socket yang sedang berada di ruang percakapan itu.
  */
@@ -68,6 +68,26 @@ export class ChatGateway implements OnGatewayConnection {
   /** Dipanggil ChatController agar pesan yang dikirim lewat REST juga sampai ke socket. */
   emitMessage(message: Message) {
     this.server.to(room(message.conversationId)).emit('message:new', message);
+    void this.notifyInbox(message);
+  }
+
+  /** Kabari daftar chat semua peserta (badge belum dibaca, pesan terakhir) walau tidak sedang membuka ruangnya. */
+  private async notifyInbox(message: Message) {
+    try {
+      const ids = await this.chatService.participantIds(message.conversationId);
+      const payload = {
+        conversationId: message.conversationId,
+        senderId: message.senderId,
+        type: message.type,
+        preview: (message.content ?? 'Mengirim gambar').slice(0, 100),
+        lastMessageAt: message.createdAt,
+      };
+      for (const id of ids) {
+        this.server.to(userRoom(id)).emit('conversation:updated', payload);
+      }
+    } catch {
+      // gagal mengabari inbox tidak boleh menggagalkan pengiriman pesan
+    }
   }
 
   /** true jika user punya socket aktif di ruang percakapan tertentu. */

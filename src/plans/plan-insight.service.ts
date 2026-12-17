@@ -85,13 +85,20 @@ export class PlanInsightService {
     limit = 10,
     type: 'package' | 'item' = 'package',
     categoryId?: string,
+    minScore?: number,
+    ignoreBudget = false,
   ): Promise<MatchedPackage[] | MatchedItem[]> {
     await this.plansService.assertMember(userId, planId);
     const plan = await this.plans.findOneOrFail({ where: { id: planId } });
     const n = Math.min(Math.max(limit, 1), 30);
     return type === 'item'
-      ? this.match.rankItems(plan, { limit: n, categoryId })
-      : this.match.rank(plan, { limit: n, minScore: 40 });
+      ? this.match.rankItems(plan, {
+          limit: n,
+          categoryId,
+          ignoreBudget,
+          ...(minScore !== undefined && { minScore }),
+        })
+      : this.match.rank(plan, { limit: n, minScore: minScore ?? 40, ignoreBudget });
   }
 
   private async summarize(plan: WeddingPlan, input: Record<string, unknown>): Promise<PlanSummary> {
@@ -131,7 +138,7 @@ export class PlanInsightService {
 
   /**
    * Opsional: model perkiraan biaya. Aktif kalau ML_API_URL diisi.
-   *   POST body: input rencana, balas: { estimatedCost?: number, summary?: string, highlights?: string[] }
+   * POST body: input rencana, balas: { estimatedCost?: number, summary?: string, highlights?: string[] }
    */
   private async callMl(
     input: Record<string, unknown>,

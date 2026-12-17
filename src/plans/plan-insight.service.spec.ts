@@ -44,6 +44,6 @@ describe('PlanInsightService', () => {
   it('matches() membatasi limit maksimal 30', async () => {
     const { svc, match } = setup();
     await svc.matches('u1', 'pl1', 999);
-    expect(match.rank).toHaveBeenCalledWith(expect.anything(), { limit: 30, minScore: 40 });
+    expect(match.rank).toHaveBeenCalledWith(expect.anything(), { limit: 30, minScore: 40, ignoreBudget: false });
   });
 });

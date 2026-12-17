@@ -67,8 +67,11 @@ export class PlanMatchService {
   ) {}
 
   /** Paket paling cocok dengan rencana, urut skor tertinggi. */
-  async rank(plan: WeddingPlan, opts: { limit?: number; minScore?: number } = {}): Promise<MatchedPackage[]> {
-    const { limit = 5, minScore = 40 } = opts;
+  async rank(
+    plan: WeddingPlan,
+    opts: { limit?: number; minScore?: number; ignoreBudget?: boolean } = {},
+  ): Promise<MatchedPackage[]> {
+    const { limit = 5, minScore = 40, ignoreBudget = false } = opts;
 
     const qb = this.packages
       .createQueryBuilder('p')
@@ -78,7 +81,9 @@ export class PlanMatchService {
       .where('p.isActive = true')
       .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE })
       .andWhere('v.deletedAt IS NULL');
-    if (plan.totalBudget > 0) qb.andWhere('p.price <= :cap', { cap: plan.totalBudget * 1.1 });
+    if (!ignoreBudget && plan.totalBudget > 0) {
+      qb.andWhere('p.price <= :cap', { cap: plan.totalBudget * 1.1 });
+    }
 
     // take() (bukan limit()) supaya benar walau ada join one-to-many
     const candidates = await qb.take(300).getMany();
@@ -138,9 +143,9 @@ export class PlanMatchService {
   /** Layanan satuan paling cocok. Item tidak punya konsep/kapasitas, jadi: anggaran (50) + tema (50). */
   async rankItems(
     plan: WeddingPlan,
-    opts: { limit?: number; minScore?: number; categoryId?: string } = {},
+    opts: { limit?: number; minScore?: number; categoryId?: string; ignoreBudget?: boolean } = {},
   ): Promise<MatchedItem[]> {
-    const { limit = 5, minScore = 30, categoryId } = opts;
+    const { limit = 5, minScore = 30, categoryId, ignoreBudget = false } = opts;
 
     const qb = this.serviceItems
       .createQueryBuilder('i')
@@ -150,8 +155,8 @@ export class PlanMatchService {
       .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE })
       .andWhere('v.deletedAt IS NULL');
     if (categoryId) qb.andWhere('i.categoryId = :categoryId', { categoryId });
-    // satu item tidak mungkin lebih mahal dari seluruh anggaran
-    if (plan.totalBudget > 0) qb.andWhere('i.price <= :cap', { cap: plan.totalBudget });
+    // satu item tidak mungkin lebih mahal dari seluruh anggaran (kecuali ignoreBudget)
+    if (!ignoreBudget && plan.totalBudget > 0) qb.andWhere('i.price <= :cap', { cap: plan.totalBudget });
 
     const candidates = await qb.take(300).getMany();
     const planTok = tokens(`${plan.dreamTheme ?? ''} ${plan.dreamNotes ?? ''}`);

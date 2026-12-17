@@ -53,8 +53,24 @@ export class PlansController {
     @Query('limit') limit?: string,
     @Query('type') type?: string,
     @Query('categoryId') categoryId?: string,
+    @Query('minScore') minScore?: string,
+    @Query('ignoreBudget') ignoreBudget?: string,
   ) {
-    return this.insightService.matches(user.id, id, Number(limit) || 10, type === 'item' ? 'item' : 'package', categoryId);
+    const parsedLimit = Number(limit);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(Math.floor(parsedLimit), 50) : 10;
+
+    const parsedMinScore = minScore === undefined || minScore === '' ? undefined : Number(minScore);
+    const safeMinScore = parsedMinScore !== undefined && Number.isFinite(parsedMinScore) ? parsedMinScore : undefined;
+
+    return this.insightService.matches(
+      user.id,
+      id,
+      safeLimit,
+      type === 'item' ? 'item' : 'package',
+      categoryId,
+      safeMinScore,
+      ignoreBudget === 'true',
+    );
   }
 
   @Patch(':id')

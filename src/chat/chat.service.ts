@@ -213,6 +213,17 @@ export class ChatService {
     await this.messages.update({ conversationId, senderId: Not(user.id), isRead: false }, { isRead: true });
   }
 
+  /** Semua user yang terlibat di sebuah percakapan: vendor + anggota rencana. */
+  async participantIds(conversationId: string): Promise<string[]> {
+    const conv = await this.conversations.findOne({
+      where: { id: conversationId },
+      relations: { vendor: true },
+    });
+    if (!conv) return [];
+    const members = await this.members.find({ where: { planId: conv.planId } });
+    return [...new Set([conv.vendor.userId, ...members.map((m) => m.userId)])];
+  }
+
   /** Hanya anggota rencana atau vendor pemilik ruang chat yang boleh masuk. 404 agar keberadaannya tidak bocor. */
   async assertAccess(user: AuthUser, conversationId: string) {
     const conversation = await this.conversations.findOne({

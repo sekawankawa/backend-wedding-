@@ -1,11 +1,19 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Not, Repository, SelectQueryBuilder } from 'typeorm';
+import { BookingCodeService } from '../bookings/booking-code.service.js';
 import { ChatService } from '../chat/chat.service.js';
 import { Conversation } from '../chat/entities/conversation.entity.js';
 import { Message } from '../chat/entities/message.entity.js';
 import {
-  DealStatus, MessageType, NeedStatus, NotificationType, ReceiptValidation, Role, ScheduleSource, ScheduleType,
+  DealStatus,
+  MessageType,
+  NeedStatus,
+  NotificationType,
+  ReceiptValidation,
+  Role,
+  ScheduleSource,
+  ScheduleType,
 } from '../common/enums/index.js';
 import type { AuthUser } from '../common/types/auth-user.js';
 import { paginate } from '../common/utils/paginate.js';
@@ -19,7 +27,6 @@ import { Package } from '../vendors/entities/package.entity.js';
 import { ServiceItem } from '../vendors/entities/service-item.entity.js';
 import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
 import { VendorsService } from '../vendors/vendors.service.js';
-import { BookingCodeService } from '../bookings/booking-code.service.js';
 import type { CreateDealDto } from './dto/create-deal.dto.js';
 import type { QueryDealDto } from './dto/query-deal.dto.js';
 import type { RescheduleDealDto } from './dto/reschedule-deal.dto.js';
@@ -101,8 +108,13 @@ export class DealsService {
     }
     await this.assertDateFree(conversation.vendorId, dto.eventDate);
 
-    const need = await this.needs.findOne({ where: { id: dto.planNeedId, planId: conversation.planId } });
+    let need = await this.needs.findOne({ where: { id: dto.planNeedId, planId: conversation.planId } });
     if (!need) throw new BadRequestException('Kebutuhan tidak ditemukan di rencana ini');
+
+    // Layanan satuan harus menempel ke kebutuhan dengan kategori yang sama
+    if (item && need.categoryId !== item.categoryId) {
+      need = await this.needForCategory(conversation.planId, item.categoryId);
+    }
     if (need.status === NeedStatus.DISEPAKATI || need.status === NeedStatus.BUKTI_TERUNGGAH) {
       throw new ConflictException('Kebutuhan ini sudah disepakati dengan vendor');
     }
@@ -347,6 +359,20 @@ export class DealsService {
   }
 
   // ---------------------------------------------------------------- helper
+
+  /** Cari kebutuhan rencana untuk satu kategori; buat kalau belum ada. */
+  private async needForCategory(planId: string, categoryId: string): Promise<PlanNeed> {
+    const existing = await this.needs.findOne({ where: { planId, categoryId } });
+    if (existing) return existing;
+    try {
+      return await this.needs.save(
+        this.needs.create({ planId, categoryId, status: NeedStatus.BELUM_DIPILIH }),
+      );
+    } catch {
+      // dibuat bersamaan oleh request lain (unique plan+kategori) → ambil yang sudah ada
+      return this.needs.findOneOrFail({ where: { planId, categoryId } });
+    }
+  }
 
   /** Vendor tidak boleh punya dua booking disetujui/terkonfirmasi di tanggal yang sama atau memakai tanggal blokir. */
   async assertDateFree(vendorId: string, eventDate: string, excludeDealId?: string) {
