@@ -21,11 +21,16 @@ export interface MatchedPackage {
   aiRecommended: true;
   label: string;
   vendor: { id: string; storeName: string; city: string; isWo: boolean; ratingAvg: number };
+  minGuests: number | null;
+  maxGuests: number | null;
+  description: string | null;
+  facilities: string[];
 }
 
 export interface MatchedItem {
   id: string;
   name: string;
+  description: string | null;
   price: number;
   unit: string | null;
   category: { id: string; name: string };
@@ -71,7 +76,8 @@ export class PlanMatchService {
       .leftJoinAndSelect('p.packageItems', 'pi')
       .leftJoinAndSelect('pi.serviceItem', 'si')
       .where('p.isActive = true')
-      .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE });
+      .andWhere('v.verificationStatus = :active', { active: VerificationStatus.ACTIVE })
+      .andWhere('v.deletedAt IS NULL');
     if (plan.totalBudget > 0) qb.andWhere('p.price <= :cap', { cap: plan.totalBudget * 1.1 });
 
     // take() (bukan limit()) supaya benar walau ada join one-to-many
@@ -116,6 +122,16 @@ export class PlanMatchService {
           isWo: p.vendor.isWo,
           ratingAvg: Number(p.vendor.ratingAvg),
         },
+        minGuests: p.minGuests ?? null,
+        maxGuests: p.maxGuests ?? null,
+        description: p.description ?? null,
+        facilities: Array.from(
+          new Set(
+            (p.packageItems ?? [])
+              .map((i) => i.serviceItem?.name?.trim())
+              .filter((n): n is string => Boolean(n)),
+          ),
+        ),
       }));
   }
 
@@ -149,14 +165,22 @@ export class PlanMatchService {
         // Anggaran (50): makin murah relatif terhadap anggaran, makin aman
         if (plan.totalBudget > 0) {
           const ratio = price / plan.totalBudget;
-          if (ratio <= 0.3) { s += 50; reasons.push('Harga ringan untuk anggaranmu'); }
-          else if (ratio <= 0.6) s += 35;
-          else s += 20;
-        } else s += 25;
+          if (ratio <= 0.3) {
+            s += 50;
+            reasons.push('Harga ringan untuk anggaranmu');
+          } else if (ratio <= 0.6) {
+            s += 35;
+          } else {
+            s += 20;
+          }
+        } else {
+          s += 25;
+        }
 
         // Tema dan dream (50)
-        if (!planTok.size) s += 25;
-        else {
+        if (!planTok.size) {
+          s += 25;
+        } else {
           const itemTok = tokens(`${i.name} ${i.description ?? ''} ${i.category?.name ?? ''}`);
           const sim = Math.min(1, jaccard(planTok, itemTok) * 3);
           s += 50 * sim;
@@ -169,12 +193,13 @@ export class PlanMatchService {
         (a, b) =>
           b.score - a.score ||
           Number(b.i.vendor.isWo) - Number(a.i.vendor.isWo) ||
-          Number(b.i.vendor.ratingAvg) - Number(b.i.vendor.ratingAvg),
+          Number(b.i.vendor.ratingAvg) - Number(a.i.vendor.ratingAvg),
       )
       .slice(0, limit)
       .map(({ i, score, reasons }) => ({
         id: i.id,
         name: i.name,
+        description: i.description ?? null,
         price: Number(i.price),
         unit: i.unit ?? null,
         category: { id: i.category.id, name: i.category.name },
@@ -201,18 +226,28 @@ export class PlanMatchService {
     // Anggaran (30)
     if (plan.totalBudget > 0) {
       const ratio = price / plan.totalBudget;
-      if (ratio <= 1) { s += 30; reasons.push('Sesuai anggaran'); }
-      else if (ratio <= 1.1) { s += 15; reasons.push('Sedikit di atas anggaran'); }
-    } else s += 15;
+      if (ratio <= 1) {
+        s += 30;
+        reasons.push('Sesuai anggaran');
+      } else if (ratio <= 1.1) {
+        s += 15;
+        reasons.push('Sedikit di atas anggaran');
+      }
+    } else {
+      s += 15;
+    }
 
     // Jumlah tamu (25)
     const g = plan.guestCount;
-    if (!g) s += 12;
-    else {
+    if (!g) {
+      s += 12;
+    } else {
       const okMin = !p.minGuests || g >= p.minGuests;
       const okMax = !p.maxGuests || g <= p.maxGuests;
-      if (okMin && okMax) { s += 25; reasons.push(`Kapasitas pas untuk ${g} tamu`); }
-      else {
+      if (okMin && okMax) {
+        s += 25;
+        reasons.push(`Kapasitas pas untuk ${g} tamu`);
+      } else {
         const near = (p.maxGuests && g <= p.maxGuests * 1.2) || (p.minGuests && g >= p.minGuests * 0.8);
         if (near) s += 12;
       }
@@ -221,14 +256,20 @@ export class PlanMatchService {
     // Venue atau konsep (25)
     const wanted = [plan.venueType, plan.concept].filter(Boolean).map((x) => x!.toLowerCase());
     const pc = p.concept?.toLowerCase();
-    if (!wanted.length) s += 12;
-    else if (!pc) s += 10;
-    else if (wanted.includes(pc)) { s += 25; reasons.push(`Konsep ${p.concept} sesuai`); }
+    if (!wanted.length) {
+      s += 12;
+    } else if (!pc) {
+      s += 10;
+    } else if (wanted.includes(pc)) {
+      s += 25;
+      reasons.push(`Konsep ${p.concept} sesuai`);
+    }
 
     // Tema dan dream (20), catatan opsional ikut dihitung di sini
     const planTok = tokens(`${plan.dreamTheme ?? ''} ${plan.dreamNotes ?? ''}`);
-    if (!planTok.size) s += 10;
-    else {
+    if (!planTok.size) {
+      s += 10;
+    } else {
       const itemNames = (p.packageItems ?? []).map((i) => i.serviceItem?.name ?? '').join(' ');
       const pkgTok = tokens(`${(p.tags ?? []).join(' ')} ${p.name} ${p.description ?? ''} ${itemNames}`);
       const sim = Math.min(1, jaccard(planTok, pkgTok) * 3); // jaccard biasanya kecil → naikkan skalanya
@@ -241,8 +282,8 @@ export class PlanMatchService {
 
   /**
    * Opsional: skor dari model ML. Aktif kalau ML_MATCH_URL diisi.
-   *   POST body: { plan: {...}, packages: [{ id, price, minGuests, maxGuests, concept, tags, text }] }
-   *   balas:     { scores: [{ id, score (0–100), reasons?: string[] }] }
+   * POST body: { plan: {...}, packages: [{ id, price, minGuests, maxGuests, concept, tags, text }] }
+   * balas: { scores: [{ id, score (0–100), reasons?: string[] }] }
    */
   private async callMl(plan: WeddingPlan, list: Package[]) {
     const url = process.env.ML_MATCH_URL;

@@ -17,6 +17,7 @@ export interface PlanSummary {
 // Perkiraan kasar per tamu (Rp) untuk mode aturan. Ganti dengan model ML kalau sudah ada.
 const PER_GUEST: Record<string, number> = {
   rumah: 150_000,
+  gedung: 400_000,
   hotel: 450_000,
   outdoor: 300_000,
   hybrid: 350_000,
