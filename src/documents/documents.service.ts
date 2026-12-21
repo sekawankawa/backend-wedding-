@@ -3,7 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { rm } from 'node:fs/promises';
 import { DataSource, Repository } from 'typeorm';
 import { resolveState, type BookingState } from '../bookings/booking-state.js';
-import { DealStatus, NeedStatus, NotificationType, ReceiptValidation } from '../common/enums/index.js';
+import { DealStatus, MessageType, NeedStatus, NotificationType, ReceiptValidation } from '../common/enums/index.js';
+import { Message } from '../chat/entities/message.entity.js';
 import { Deal } from '../deals/entities/deal.entity.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PlanMember } from '../plans/entities/plan-member.entity.js';
@@ -19,6 +20,8 @@ import type { ValidateReceiptDto } from './dto/validate-receipt.dto.js';
 import { DocumentTask } from './entities/document-task.entity.js';
 import { Receipt } from './entities/receipt.entity.js';
 import { DocumentScan } from './entities/document-scan.entity.js';
+
+const RESUBMIT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000; // 3 hari unggah ulang setelah bukti ditolak
 
 @Injectable()
 export class DocumentsService {
@@ -263,6 +266,10 @@ export class DocumentsService {
     if (receipt.validationStatus !== ReceiptValidation.PENDING) {
       throw new ConflictException('Bukti transaksi sudah divalidasi');
     }
+    // hanya booking yang tanggalnya sudah disetujui yang boleh divalidasi (bukan yang dibatalkan/ditolak)
+    if (receipt.deal.status !== DealStatus.ACCEPTED) {
+      throw new ConflictException('Booking ini tidak sedang menunggu validasi pembayaran');
+    }
 
     receipt.validationStatus = dto.status;
     receipt.validationNote = dto.note ?? null;
@@ -275,7 +282,23 @@ export class DocumentsService {
           status: DealStatus.CONFIRMED,
           confirmedAt: receipt.validatedAt,
         });
+        // pembayaran valid → kebutuhan naik ke "bukti terunggah"
+        await manager.update(PlanNeed, receipt.planNeedId, { status: NeedStatus.BUKTI_TERUNGGAH });
+      } else {
+        // bukti ditolak → beri waktu baru supaya user bisa unggah ulang (dan cron tidak langsung membatalkan)
+        await manager.update(Deal, receipt.dealId!, {
+          confirmDeadline: new Date(Date.now() + RESUBMIT_WINDOW_MS),
+        });
       }
+      await manager.insert(Message, {
+        conversationId: receipt.deal!.conversationId,
+        senderId: vendorUserId,
+        type: MessageType.SYSTEM,
+        content:
+          dto.status === ReceiptValidation.VALID
+            ? 'Vendor memvalidasi pembayaran. Booking terkonfirmasi'
+            : `Vendor menolak bukti pembayaran${dto.note?.trim() ? `: ${dto.note.trim()}` : ''}. Silakan unggah ulang`,
+      });
     });
 
     const memberIds = (await this.members.find({ where: { planId: receipt.planNeed.planId } })).map((m) => m.userId);
@@ -291,7 +314,7 @@ export class DocumentsService {
         : {
             type: NotificationType.DOCUMENT,
             title: 'Bukti pembayaran ditolak',
-            body: dto.note,
+            body: dto.note?.trim() || 'Bukti pembayaran ditolak. Silakan unggah ulang.',
             data: { dealId: receipt.deal.id },
           },
     );

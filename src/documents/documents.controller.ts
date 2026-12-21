@@ -103,7 +103,12 @@ export class DocumentsController {
     FileInterceptor('file', {
       storage: receiptStorage,
       limits: { fileSize: 5 * 1024 * 1024 },
-      fileFilter: (_req, file, cb) => cb(null, /^image\/(jpeg|png|webp)$/.test(file.mimetype)),
+      fileFilter: (_req, file, cb) =>
+        cb(
+          null,
+          /^image\/(jpeg|png|webp)$/.test(file.mimetype) ||
+            (file.mimetype === 'application/octet-stream' && /\.(jpe?g|png|webp)$/i.test(file.originalname)),
+        ),
     }),
   )
   uploadReceipt(

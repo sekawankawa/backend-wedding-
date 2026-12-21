@@ -86,13 +86,21 @@ export class BookingsService {
       canReschedule: state === 'tanggal_ditolak',
       canUploadProof: state === 'tanggal_disetujui' || state === 'bukti_ditolak',
       totalCost: deal.amount,
-      vendor: { id: deal.vendor.id, storeName: deal.vendor.storeName, logoUrl: deal.vendor.logoUrl },
+      conversationId: deal.conversationId,
+      vendor: {
+        id: deal.vendor.id,
+        storeName: deal.vendor.storeName,
+        logoUrl: deal.vendor.logoUrl,
+        city: deal.vendor.city,
+      },
       package: deal.package
         ? {
             id: deal.package.id,
             name: deal.package.name,
             price: deal.package.price,
             priceUnit: deal.package.priceUnit,
+            minGuests: deal.package.minGuests,
+            maxGuests: deal.package.maxGuests,
             imageUrl: deal.package.imageUrl,
           }
         : null,

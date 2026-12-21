@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Message } from '../chat/entities/message.entity.js';
 import { Deal } from '../deals/entities/deal.entity.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { PlanMember } from '../plans/entities/plan-member.entity.js';
@@ -20,6 +21,7 @@ import { Receipt } from './entities/receipt.entity.js';
       Receipt,
       PlanNeed,
       Deal,
+      Message,
       Vendor,
       PlanMember,
     ]),

@@ -1,8 +1,8 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ReceiptValidation } from '../../common/enums/index.js';
 
 export class ValidateReceiptDto {
-  @IsEnum(ReceiptValidation, { message: 'Status validasi tidak valid' })
+  @IsIn([ReceiptValidation.VALID, ReceiptValidation.REJECTED], { message: 'Status validasi tidak valid' })
   readonly status: ReceiptValidation.VALID | ReceiptValidation.REJECTED;
 
   @IsOptional()

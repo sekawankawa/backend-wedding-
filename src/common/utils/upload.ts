@@ -24,8 +24,17 @@ export const imageUpload = (folder: string, isPrivate = false) => ({
     filename: (_req, file, cb) => cb(null, `${randomUUID()}${extname(file.originalname).toLowerCase()}`),
   }),
   limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (_req: unknown, file: { mimetype: string }, cb: (error: Error | null, acceptFile: boolean) => void) =>
-    cb(null, /^image\/(jpeg|png|webp)$/.test(file.mimetype)),
+  fileFilter: (
+    _req: unknown,
+    file: { mimetype: string; originalname: string },
+    cb: (error: Error | null, acceptFile: boolean) => void,
+  ) => {
+    const byMime = /^image\/(jpeg|png|webp)$/.test(file.mimetype);
+    // beberapa klien mobile mengirim application/octet-stream; terima bila ekstensinya gambar yang diizinkan
+    const byExt =
+      file.mimetype === 'application/octet-stream' && /\.(jpe?g|png|webp)$/i.test(file.originalname);
+    cb(null, byMime || byExt);
+  },
 });
 
 /** URL publik file di folder public, mis. /uploads/avatars/abc.jpg */
