@@ -53,6 +53,10 @@ export class Receipt extends AppBaseEntity {
   @Column({ name: 'ocr_recipient', type: 'varchar', length: 150, nullable: true })
   ocrRecipient: string | null;
 
+  /** Hasil lengkap pemrosesan PCD (field transaksi, indikator, pencocokan nominal/penerima). */
+  @Column({ name: 'ocr_result', type: 'jsonb', nullable: true })
+  ocrResult: Record<string, unknown> | null;
+
   @Column({ type: 'decimal', precision: 14, scale: 2, nullable: true, transformer: decimalTransformer })
   amount: number | null;
 

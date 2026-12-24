@@ -4,7 +4,9 @@ import { rm } from 'node:fs/promises';
 import { Repository } from 'typeorm';
 import { DealStatus, NotificationType, ReceiptValidation } from '../common/enums/index.js';
 import { Deal } from '../deals/entities/deal.entity.js';
+import { summarizeOcr } from '../documents/ocr-summary.js';
 import { Receipt } from '../documents/entities/receipt.entity.js';
+import { ReceiptAnalysisService } from '../documents/receipt-analysis.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PlansService } from '../plans/plans.service.js';
 import { VendorBlockedDate } from '../vendors/entities/vendor-blocked-date.entity.js';
@@ -23,6 +25,7 @@ export class BookingsService {
     @InjectRepository(VendorBlockedDate) private readonly blocked: Repository<VendorBlockedDate>,
     private readonly plansService: PlansService,
     private readonly notifications: NotificationsService,
+    private readonly analysis: ReceiptAnalysisService,
   ) {}
 
   /** Untuk kalender di form booking: apakah tanggal masih kosong di vendor? */
@@ -132,6 +135,7 @@ export class BookingsService {
             validationNote: receipt.validationNote,
             fileUrl: `/api/v1/documents/receipts/${receipt.id}/file`,
             uploadedAt: receipt.createdAt,
+            analysis: summarizeOcr(receipt.ocrResult),
           }
         : null,
     };
@@ -153,21 +157,48 @@ export class BookingsService {
         throw new ConflictException('Batas waktu pembayaran sudah terlewat');
       }
 
+      // Proses dulu lewat layanan PCD (preprocessing -> OCR -> ekstraksi -> cocokkan nominal/penerima).
+      // Hasilnya tidak pernah menolak bukti; bila layanan mati bukti tetap diteruskan ke vendor.
+      const result = await this.analysis.analyze(file.path, file.mimetype, {
+        amount: deal.amount != null ? Number(deal.amount) : null,
+        name: [deal.vendor.bankAccountHolder, deal.vendor.storeName].filter(Boolean).join('|') || null,
+      });
+      const processedPath = result
+        ? await this.analysis.saveProcessed(file.path, result.processed_image_b64).catch(() => null)
+        : null;
+      let stored: Record<string, unknown> | null = null;
+      if (result) {
+        stored = { ...result } as unknown as Record<string, unknown>;
+        delete stored.processed_image_b64; // citra disimpan sebagai file, bukan di JSON
+      }
+      const detected = result?.data.nominal ?? null;
+
       const saved = await this.receipts.save(
         this.receipts.create({
           planNeedId: deal.planNeedId,
           dealId: deal.id,
           uploadedById: userId,
           imagePath: file.path,
+          processedImagePath: processedPath,
           validationStatus: ReceiptValidation.PENDING,
           isConfirmed: true,
           amount: deal.amount,
+          ocrRawText: result?.ocr.raw_text ?? null,
+          ocrAmount: detected != null && detected < 1e12 ? detected : null,
+          ocrDate: result?.tanggal_iso ?? null,
+          ocrRecipient: result?.data.penerima?.slice(0, 150) ?? null,
+          ocrResult: stored,
         }),
       );
+      const check = !result
+        ? ''
+        : result.needs_review
+          ? ' (pemeriksaan otomatis: perlu dicek manual)'
+          : ' (pemeriksaan otomatis: sesuai)';
       await this.notifications.notify(deal.vendor.userId, {
         type: NotificationType.DOCUMENT,
         title: 'Bukti pembayaran baru',
-        body: `${deal.bookingCode ?? 'Booking'} menunggu validasi pembayaran Anda`,
+        body: `${deal.bookingCode ?? 'Booking'} menunggu validasi pembayaran Anda${check}`,
         data: { dealId: deal.id, receiptId: saved.id },
       });
       return this.detail(userId, id);

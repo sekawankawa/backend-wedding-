@@ -5,6 +5,7 @@ import { DataSource, Repository } from 'typeorm';
 import { resolveState, type BookingState } from '../bookings/booking-state.js';
 import { DealStatus, MessageType, NeedStatus, NotificationType, ReceiptValidation } from '../common/enums/index.js';
 import { Message } from '../chat/entities/message.entity.js';
+import { summarizeOcr } from './ocr-summary.js';
 import { Deal } from '../deals/entities/deal.entity.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PlanMember } from '../plans/entities/plan-member.entity.js';
@@ -242,6 +243,7 @@ export class DocumentsService {
       ocrAmount: receipt.ocrAmount,
       ocrDate: receipt.ocrDate,
       ocrRecipient: receipt.ocrRecipient,
+      ocrAnalysis: summarizeOcr(receipt.ocrResult),
       isConfirmed: receipt.isConfirmed,
       validationStatus: receipt.validationStatus,
       validationNote: receipt.validationNote,
@@ -271,6 +273,7 @@ export class DocumentsService {
       throw new ConflictException('Booking ini tidak sedang menunggu validasi pembayaran');
     }
 
+    const conversationId = receipt.deal.conversationId; // dipakai di dalam transaksi (narrowing hilang di closure)
     receipt.validationStatus = dto.status;
     receipt.validationNote = dto.note ?? null;
     receipt.validatedAt = new Date();
@@ -291,7 +294,7 @@ export class DocumentsService {
         });
       }
       await manager.insert(Message, {
-        conversationId: receipt.deal!.conversationId,
+        conversationId: conversationId,
         senderId: vendorUserId,
         type: MessageType.SYSTEM,
         content:
