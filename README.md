@@ -15,6 +15,8 @@ Web Dashboard    ─┘            │
 (admin)              
                                ├──► Firebase Cloud Messaging (push)
                                ├──► SMTP (email reset password)
+                               ├──► Layanan ML/OCR FastAPI (opsional)
+                               ├──► Gemini API (rekomendasi AI dan chatbot, opsional)
                                └──► Penyimpanan file lokal (folder uploads/)
 ```
 
@@ -70,17 +72,19 @@ Dibutuhkan **Node.js 22 atau lebih baru**.
 | Jadwal | Selesai |
 | Tabungan bersama (satu per rencana, riwayat pencatatan) | Selesai |
 | Rekomendasi paket dan per-item (filter SQL, dengan `sort`) | Selesai |
-| Booking: form, nomor booking, validasi tanggal, pembayaran, konfirmasi vendor | Selesai (ganti tanggal: lihat [Belum Dikerjakan](#belum-dikerjakan)) |
+| Pencocokan paket/item dengan rencana (skor berbasis konten: anggaran, jumlah tamu, venue, tema) | Selesai (`GET /plans/:id/matches`) |
+| Rekomendasi AI dari preferensi bebas (Gemini) | Selesai (`POST /recommendations/ai`, butuh `GEMINI_API_KEY`) |
+| Booking: form, nomor booking, validasi tanggal, ganti tanggal, pembayaran, konfirmasi vendor | Selesai |
 | Batal otomatis booking yang melewati batas pembayaran | Selesai (cron tiap jam) |
 | Chat user dan vendor: REST, lampiran gambar, realtime, status online | Selesai |
 | Notifikasi (daftar, tanda baca, jumlah belum dibaca) dan push FCM | Selesai (push butuh Firebase) |
 | Ulasan dan rating vendor | Selesai |
-| Dokumen: checklist berkas, scan, bukti transfer, validasi vendor, ringkasan layar Dokumen | Selesai (tanpa OCR) |
+| Dokumen: checklist berkas, scan, bukti transfer, validasi vendor, ringkasan layar Dokumen | Selesai |
+| OCR bukti transfer | Selesai bila `ML_SERVICE_URL` diisi (layanan FastAPI terpisah). Tanpa itu, bukti tetap bisa diunggah dan divalidasi manual |
+| OCR scan berkas pernikahan | Belum |
 | Dashboard vendor: ringkasan, permintaan booking, aktivitas, ketersediaan jadwal | Selesai |
-| Dashboard admin (verifikasi vendor, kelola user, statistik) | Selesai |
+| Dashboard admin (verifikasi vendor, penanda WO, kelola user, statistik dan tren, kesepakatan, ulasan, audit log) | Selesai |
 | Chatbot | Selesai, balasan masih teks polos. Butuh API key provider |
-| OCR bukti transfer dan scan berkas | Belum |
-| Rekomendasi berbasis ML | Belum |
 
 ## Menjalankan Proyek
 
@@ -89,19 +93,25 @@ Dibutuhkan **Node.js 22 atau lebih baru**.
 npm install
 
 # 2. Siapkan environment (lihat bagian Konfigurasi Environment)
-cp .env.example .env      # lalu isi nilainya
+cp .env.example .env      # PowerShell: Copy-Item .env.example .env, lalu isi nilainya
 
 # 3. Jalankan PostgreSQL
 docker compose up -d
 
-# 4. Data awal: kategori layanan dan akun admin pertama
+# 4. Buat tabel lewat migration
+npm run migration:run
+
+# 5. Data awal: kategori layanan dan akun admin pertama
 npm run seed
 
-# 5. Jalankan server
+# 6. Jalankan server
 npm run start:dev
 ```
 
-Tabel dibuat otomatis oleh TypeORM saat server pertama kali jalan (lihat bagian [Database](#database)).
+> Di Windows PowerShell, jika `npm` diblokir (Execution Policy), pakai `npm.cmd` atau jalankan
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+Tabel dibuat oleh **migration**, bukan otomatis saat server jalan (lihat bagian [Database](#database)).
 
 Setelah berjalan:
 
@@ -114,20 +124,20 @@ Setelah berjalan:
 
 Perintah lain: `npm run build`, `npm test`, `npm run lint`, `npm run start:prod`.
 
-Docker Compose membuat PostgreSQL dengan nama container `weddingbe`, database `wedding`, dan port host **5436**. Nilai `DB_PORT` di `.env` harus sama dengan port host itu.
+Docker Compose membuat PostgreSQL dengan nama container `weddingbe`, database `wedding`, dan port host **5436**. Nilai `DB_PORT` di `.env` harus sama dengan port host itu, dan `DB_DATABASE` diisi `wedding` (nama database, bukan nama container).
 
 Dari emulator Android, `localhost` harus diganti `10.0.2.2`. Dari HP asli, pakai IP laptop pada jaringan Wi-Fi yang sama.
 
 ## Konfigurasi Environment
 
-Salin `.env.example` menjadi `.env`. **Jangan commit `.env` dan jangan membagikannya.**
+Salin `.env.example` menjadi `.env`. **Jangan commit `.env` dan jangan membagikannya.** Nilai di `.env.example` hanya contoh, ganti kedua `JWT_*_SECRET` dengan string acak milik sendiri.
 
 **Wajib** (server menolak start jika kosong atau tidak valid):
 
 | Variabel | Keterangan | Contoh |
 |---|---|---|
 | `DB_HOST`, `DB_PORT` | Alamat database | `localhost`, `5436` |
-| `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | Kredensial database | sesuai `docker-compose.yml` |
+| `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | Kredensial database | sesuai `docker-compose.yml` (database `wedding`) |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Minimal 32 karakter dan **harus berbeda** | - |
 
 **Opsional:**
@@ -136,19 +146,21 @@ Salin `.env.example` menjadi `.env`. **Jangan commit `.env` dan jangan membagika
 |---|---|---|
 | `PORT` | Port server | `3000` |
 | `NODE_ENV` | `development` atau `production` | `development` |
-| `DB_SYNC` | `true` membuat TypeORM menyinkronkan skema di production | kosong |
 | `JWT_ACCESS_EXPIRES`, `JWT_REFRESH_EXPIRES` | Umur token (alias `..._EXPIRES_IN`) | `15m`, `7d` |
 | `CORS_ORIGINS` | Daftar origin dashboard dipisah koma (wajib di production) | - |
 | `GOOGLE_CLIENT_ID` | Mengaktifkan login Google. Kosong = endpoint membalas 503 | - |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Akun admin untuk `npm run seed` | email `admin@weddingplus.local`, password wajib diisi |
 | `CHATBOT_PROVIDER` | `gemini` atau `anthropic` | otomatis dari key yang terisi |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Jika provider `gemini` | - |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Jika provider `anthropic` | - |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Provider chatbot `gemini` **dan** `POST /recommendations/ai` | model `gemini-2.5-flash` |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Jika provider `anthropic` | model `claude-sonnet-5-5` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Pengiriman email reset password. Kosong = token reset ditulis ke log (development) | port `587` |
 | `APP_RESET_URL` | Tautan di email reset, mis. deep link aplikasi | `weddingplus://reset-password` |
 | `FIREBASE_SERVICE_ACCOUNT_PATH` | Path file service account Firebase. Kosong = push dinonaktifkan | - |
+| `ML_SERVICE_URL` | Alamat layanan FastAPI untuk OCR bukti transfer. Kosong = OCR dilewati | - |
+| `ML_SERVICE_TIMEOUT_MS` | Batas waktu panggilan layanan ML (ms) | `120000` (disarankan `30000`) |
+| `ML_API_URL`, `ML_MATCH_URL` | Alamat layanan ML untuk pencocokan/rekomendasi. Kosong = memakai skor di backend | - |
 
-Server tetap bisa start tanpa Google, SMTP, Firebase, dan API key chatbot. Fitur terkait dinonaktifkan atau membalas 503.
+Server tetap bisa start tanpa Google, SMTP, Firebase, layanan ML, dan API key chatbot. Fitur terkait dinonaktifkan atau membalas 503.
 
 Untuk login Google dari aplikasi Android, isi `GOOGLE_CLIENT_ID` dengan OAuth Client ID bertipe **Web application**. Nilai ini harus sama dengan `GOOGLE_SERVER_CLIENT_ID` yang diberikan saat menjalankan Flutter karena backend memverifikasi audience ID Token. Buat juga OAuth Client ID bertipe Android di Google Cloud Console dengan package `com.example.smart_wedding_planning_system` dan SHA-1 signing certificate aplikasi.
 
@@ -163,6 +175,7 @@ src/
 ├── common/             enum, guard (JWT + role), decorator, util, DTO bersama, entity dasar
 ├── config/             validasi env dan data-source
 ├── database/           daftar semua entity dan seed
+├── migrations/         migration TypeORM (Baseline dan perubahan berikutnya)
 ├── interceptors/       pembungkus respons sukses
 ├── middleware/         log request
 ├── mail/               pengiriman email
@@ -170,13 +183,13 @@ src/
 ├── users/              profil, foto, ganti password, device token (FCM)
 ├── vendors/            pendaftaran mitra, profil toko, rekening, layanan, paket, kategori
 ├── vendor-dashboard/   beranda vendor, daftar booking vendor, ketersediaan jadwal
-├── admin/              verifikasi vendor, kelola user, statistik
-├── plans/              rencana, anggota, kebutuhan, anggaran, timeline
+├── admin/              verifikasi vendor, kelola user, statistik, kesepakatan, ulasan, audit log
+├── plans/              rencana, anggota, kebutuhan, anggaran, timeline, pencocokan paket
 ├── tasks/              tugas persiapan
 ├── dashboard/          ringkasan beranda dan kalender
 ├── scheduler/          jadwal
 ├── savings/            tabungan bersama
-├── recommendations/    rekomendasi paket dan item layanan
+├── recommendations/    rekomendasi paket dan item layanan, rekomendasi AI
 ├── chat/               percakapan, pesan, gateway Socket.IO
 ├── deals/              kesepakatan (booking) dan cron pembatalan otomatis
 ├── bookings/           status, stepper, dan pembayaran booking untuk user
@@ -250,7 +263,7 @@ Entity mewarisi `AppBaseEntity` (`created_at`, `updated_at`) atau `AppSoftDelete
 
 ### Vendor
 
-Mitra mendaftar lewat `POST /vendors/register` dengan status `pending`. Admin memverifikasi menjadi `active` atau `rejected`. Vendor yang belum `active` tidak bisa mengelola layanan dan paket (403).
+Mitra mendaftar lewat `POST /vendors/register` dengan status `pending`. Admin memverifikasi menjadi `active` atau `rejected`. Vendor yang belum `active` tidak bisa mengelola layanan dan paket (403). Admin juga dapat menandai vendor sebagai WO (`is_wo`) lewat `PATCH /admin/vendors/:id/wo`.
 
 ### Login dengan Google
 
@@ -286,6 +299,8 @@ Aturan penting:
 - Satu vendor tidak bisa menerima dua booking di tanggal yang sama, dan tidak bisa menerima booking di tanggal yang ia blokir sendiri.
 - Setelah vendor menyetujui, pengguna punya **3 hari** untuk mengunggah bukti. Booking yang melewati batas tanpa bukti dibatalkan otomatis oleh cron tiap jam.
 - Rekening vendor (`bankName`, `bankAccountNumber`, `bankAccountHolder`) hanya ditampilkan setelah tanggal disetujui.
+- Bukti transfer dianalisis OCR (jika `ML_SERVICE_URL` diisi). Hasilnya disimpan di `receipts.ocr_result` sebagai bantuan untuk vendor, keputusan tetap di tangan vendor.
+- Saat bukti dikonfirmasi, backend menyisipkan pesan SYSTEM ke chat booking.
 - Ulasan hanya bisa diberikan setelah booking berstatus `CONFIRMED`.
 
 ## Chat Realtime
@@ -322,12 +337,13 @@ Semua upload memakai `multipart/form-data`, gambar jpg, png, atau webp, maksimal
 | Endpoint | Field | Folder | Akses |
 |---|---|---|---|
 | `POST /users/me/avatar` | `file` | `uploads/public/avatars` | Publik lewat `/uploads/...` |
+| `POST /vendors/me/packages/:id/image` | `file` | `uploads/public/...` | Publik lewat `/uploads/...` |
 | `POST /chat/attachments` | `file` | `uploads/public/chat` | Publik lewat `/uploads/...` |
 | `POST /documents/scans` | `file` | `uploads/private/wedding-documents` | Hanya lewat endpoint ber-token |
 | `POST /documents/receipts` | `file` | `uploads/private/receipts` | Hanya lewat endpoint ber-token |
 | `POST /bookings/:id/payment-proof` | `file` | `uploads/private/receipts` | Hanya lewat endpoint ber-token |
 
-File privat dibuka lewat `GET /documents/scans/:id/file`, `GET /documents/receipts/:id/file` (user), dan `GET /documents/vendor/receipts/:id/file` (vendor). Folder `uploads/` tidak ikut git.
+File privat dibuka lewat `GET /documents/scans/:id/file`, `GET /documents/receipts/:id/file` (user), `GET /documents/vendor/receipts/:id/file` (vendor), dan `GET /admin/receipts/:id/file` (admin). Folder `uploads/` tidak ikut git.
 
 ## Daftar Endpoint
 
@@ -344,13 +360,15 @@ Prefix `/api/v1`. Semua endpoint wajib `Authorization: Bearer <accessToken>` kec
 | Vendor | `POST /vendors/register` | public |
 | | `GET`, `PATCH /vendors/me` | vendor |
 | Layanan | `GET`, `POST /vendors/me/service-items`; `PATCH`, `DELETE .../:id` | vendor aktif |
-| Paket | `GET`, `POST /vendors/me/packages`; `GET`, `PATCH`, `DELETE .../:id` | vendor aktif |
+| Paket | `GET`, `POST /vendors/me/packages`; `GET`, `PATCH`, `DELETE .../:id`; `POST`, `DELETE .../:id/image` | vendor aktif |
 | Kategori | `GET /service-categories` | semua |
 | | `POST`, `PATCH`, `DELETE /service-categories` | admin |
 | Dashboard vendor | `GET /vendors/me/dashboard`, `GET /vendors/me/bookings` | vendor |
 | | `GET /vendors/me/availability`, `POST /vendors/me/availability/blocked`, `DELETE .../blocked/:date` | vendor |
-| Admin | `GET /admin/vendors`, `GET /admin/vendors/:id`, `PATCH /admin/vendors/:id/verify` | admin |
-| | `GET /admin/users`, `PATCH /admin/users/:id/active`, `GET /admin/stats` | admin |
+| Admin | `GET /admin/vendors`, `GET /admin/vendors/:id`, `GET /admin/vendors/:id/catalog`, `PATCH /admin/vendors/:id/verify`, `PATCH /admin/vendors/:id/wo` | admin |
+| | `GET /admin/users`, `PATCH /admin/users/:id/active`, `GET /admin/stats`, `GET /admin/stats/trends` | admin |
+| | `GET /admin/deals`, `GET /admin/deals/:id`, `GET /admin/deals/:id/messages`, `GET /admin/receipts/:id/file` | admin |
+| | `GET /admin/reviews`, `DELETE /admin/reviews/:id`, `GET /admin/audit-logs` | admin |
 | Rencana | `POST`, `GET /plans`; `GET`, `PATCH`, `DELETE /plans/:id` | user |
 | | `POST /plans/:id/members`, `GET /plans/:id/budget`, `GET /plans/:id/timeline` | user |
 | | `GET`, `POST /plans/:id/needs`; `PATCH`, `DELETE /plans/:id/needs/:needId` | user |
@@ -360,10 +378,14 @@ Prefix `/api/v1`. Semua endpoint wajib `Authorization: Bearer <accessToken>` kec
 | | `GET /schedules` | user, vendor |
 | Tabungan | `GET /savings?planId=`, `POST /savings/contributions`, `DELETE /savings/contributions/:id` | user |
 | Rekomendasi | `GET /recommendations` (`mode=package` atau `item`, `sort=price_asc\|price_desc\|rating`) | user |
+| | `GET /recommendations/packages/:id` (detail paket) | user |
+| | `POST /recommendations/ai` (rekomendasi AI dari catatan preferensi) | user |
+| | `GET /plans/:id/matches` (`limit`, `type=package\|item`, `categoryId`, `minScore`, `ignoreBudget=true`) | user |
+| | `GET /plans/:id/insight` | user |
 | Chat | `POST /chat/conversations` | user |
 | | `GET /chat/conversations`, `GET .../:id`, `GET .../:id/messages`, `PATCH .../:id/read` | user, vendor |
 | | `POST /chat/messages`, `POST /chat/attachments` | user, vendor |
-| Kesepakatan | `POST /deals`, `PATCH /deals/:id/cancel` | user |
+| Kesepakatan | `POST /deals`, `PATCH /deals/:id/cancel`, `PATCH /deals/:id/reschedule` | user |
 | | `GET /deals`, `GET /deals/:id` | user, vendor |
 | | `PATCH /deals/:id/respond` | vendor |
 | Booking | `GET /bookings`, `GET /bookings/availability`, `GET /bookings/:id`, `POST /bookings/:id/payment-proof` | user |
@@ -420,11 +442,24 @@ Untuk error validasi, `message` berupa daftar pesan. Endpoint yang membalas 204 
 
 ## Database
 
-Skema dibuat lewat `synchronize` TypeORM. **Proyek ini tidak memakai migration.**
+Skema dikelola lewat **migration TypeORM**. `synchronize` **dimatikan** di `app.module.ts` dan jangan dinyalakan, karena bisa menghapus kolom atau data.
 
-- Saat `NODE_ENV` bukan `production`, `synchronize` menyala otomatis. Tabel dan kolom baru dibuat saat server start.
-- Di `production`, `synchronize` hanya menyala jika `DB_SYNC=true`. Nyalakan saat deploy pertama atau saat menambah kolom, lalu matikan lagi.
-- `synchronize` bisa menghapus kolom atau data jika entity berubah. **Backup database sebelum menyalakannya di production.**
+Folder `src/migrations/` berisi `...-Baseline.ts`, yaitu skema lengkap saat ini.
+
+| Situasi | Yang dilakukan |
+|---|---|
+| Database baru (kosong) | `npm run migration:run`, lalu `npm run seed` |
+| Database lama milik developer | `npm run migration:run` sekali. Baseline mendeteksi tabel yang sudah ada dan hanya menambahkan kolom/tabel yang kurang |
+| Menambah atau mengubah kolom di entity | `npm run migration:generate -- src/migrations/NamaPerubahan`, periksa file hasilnya, `npm run migration:run`, lalu commit file migration |
+| Membatalkan migration terakhir | `npm run migration:revert` (**kecuali Baseline**, yang sengaja menolak di-revert) |
+
+Catatan:
+
+- Setiap perintah `migration:*` menjalankan `npm run build` dulu. Koneksi memakai `DB_*` dari `.env`, sama seperti aplikasi.
+- Variabel `DB_*` yang sudah di-set di terminal mengalahkan `.env`. Cek dengan `echo $env:DB_DATABASE` (PowerShell) jika `migration:generate` menghasilkan perubahan yang aneh.
+- Jangan membuat file migration manual dengan nama/timestamp sendiri tanpa `migration:generate`, supaya urutan tidak bentrok antaranggota tim.
+- Setelah `git pull` yang membawa migration baru, jalankan `npm run migration:run`.
+- Backup database sebelum menjalankan migration di production.
 
 Semua entity wajib didaftarkan di `src/database/entities.ts`.
 
@@ -456,21 +491,20 @@ npm run lint      # oxlint
 1. Buat folder `src/<nama>/` berisi `entities/`, `dto/`, `<nama>.service.ts`, `<nama>.controller.ts`, `<nama>.module.ts`.
 2. Daftarkan entity di `src/database/entities.ts` dan di module lewat `TypeOrmModule.forFeature([...])`.
 3. Import module di `app.module.ts`.
-4. Pasang `@Roles(...)` pada controller. Endpoint otomatis wajib login.
-5. Buat DTO dengan class-validator dan pesan validasi berbahasa Indonesia.
-6. Jika memanggil module lain, import module tersebut dan pakai service yang di-`exports`.
-7. Tambahkan unit test untuk logika bisnis.
+4. Buat migration untuk tabel barunya: `npm run migration:generate -- src/migrations/Nama`, lalu `npm run migration:run`.
+5. Pasang `@Roles(...)` pada controller. Endpoint otomatis wajib login.
+6. Buat DTO dengan class-validator dan pesan validasi berbahasa Indonesia.
+7. Jika memanggil module lain, import module tersebut dan pakai service yang di-`exports`.
+8. Tambahkan unit test untuk logika bisnis.
 
 ## Belum Dikerjakan
 
 | Pekerjaan | Catatan |
 |---|---|
-| `PATCH /deals/:id/reschedule` | Logika ada di `DealsService.reschedule`, route di controller belum dipasang |
-| `GET /recommendations/packages/:id` | Dibutuhkan layar Detail Layanan |
-| `POST /vendors/me/packages/:id/image` | Foto paket belum bisa diunggah |
-| OCR bukti transfer dan scan berkas | `ocrStatus` masih `not_configured`. Rencana: layanan Python terpisah yang dipanggil dari NestJS |
-| Rekomendasi berbasis ML | Saat ini filter SQL. Rencana: layanan terpisah dengan cadangan SQL |
+| Layanan ML/OCR (PCD) | Kode layanan FastAPI belum ada di repo ini. Perlu didokumentasikan atau dimasukkan ke repo |
+| Satu jalur rekomendasi | `GET /plans/:id/matches` dan `POST /recommendations/ai` masih berdampingan |
 | Balasan chatbot terstruktur | Kartu tugas dan chip saran belum didukung |
 | Pembatalan otomatis lintas banyak instance | Cron berjalan di setiap instance. Perlu penguncian jika di-scale |
 | Mekanisme undangan pasangan | Endpoint `POST /plans/:id/members` ada, alur undangannya belum diuji |
 | Tes e2e terhadap server hidup | Belum ada skrip |
+| Unit test layanan AI/OCR | `ai-recommendation.service`, `receipt-analysis.service`, `ocr-summary` belum punya spec |
