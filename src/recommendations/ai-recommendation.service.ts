@@ -1,5 +1,4 @@
-
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { VerificationStatus } from '../common/enums/index.js';
@@ -37,6 +36,8 @@ const EMPTY_PREFERENCES: LlmPreferences = {
 
 @Injectable()
 export class AiRecommendationService {
+  private readonly log = new Logger(AiRecommendationService.name);
+
   constructor(
     @InjectRepository(Package)
     private readonly packages: Repository<Package>,
@@ -48,8 +49,7 @@ export class AiRecommendationService {
   ) {}
 
   async recommend(userId: string, dto: AiRecommendationDto) {
-    console.log('\n========== AI RECOMMENDATION START ==========');
-    console.log('[AI] Plan ID:', dto.planId);
+    this.log.debug(`Rekomendasi AI dimulai (plan ${dto.planId})`);
 
     // 1. Mengambil data rencana pernikahan
     const plan = await this.plansService.assertMember(
@@ -65,16 +65,6 @@ export class AiRecommendationService {
         ? availableBudget
         : 0;
 
-    console.log('[AI] Data rencana pernikahan:', {
-      concept: plan.concept,
-      dreamTheme: plan.dreamTheme,
-      dreamNotes: plan.dreamNotes,
-      venueType: plan.venueType,
-      guestCount: plan.guestCount,
-      city: plan.city,
-      budget: recommendationBudget,
-    });
-
     // 2. Ekstraksi preferensi menggunakan Gemini
     const {
       preferences,
@@ -89,13 +79,9 @@ export class AiRecommendationService {
       city: plan.city,
     });
 
-    console.log('[AI] Status LLM:', llmStatus);
-    console.log('[AI] LLM digunakan:', llmUsed);
-    console.log('[AI] Preferensi hasil LLM:', preferences);
+    this.log.debug(`LLM dipakai: ${llmUsed} (${llmStatus})`);
 
     // 3. Mengambil kandidat paket dan layanan dari database
-    console.log('[AI] Mengambil kandidat dari database...');
-
     const [packages, items] = await Promise.all([
       this.packages
         .createQueryBuilder('p')
@@ -121,8 +107,9 @@ export class AiRecommendationService {
         .getMany(),
     ]);
 
-    console.log('[AI] Jumlah kandidat paket:', packages.length);
-    console.log('[AI] Jumlah kandidat layanan:', items.length);
+    this.log.debug(
+      `Kandidat: ${packages.length} paket, ${items.length} layanan`,
+    );
 
     // 4. Menggabungkan preferensi Gemini dengan data rencana
     const planText = [
@@ -144,11 +131,7 @@ export class AiRecommendationService {
       .join(' ')
       .toLocaleLowerCase('id-ID');
 
-    console.log('[AI] Teks preferensi untuk scoring:', terms);
-
     // 5. Scoring paket
-    console.log('[AI] Memulai perhitungan skor paket...');
-
     const scoredPackages: ScoredResult<Record<string, any>>[] =
       packages
         .filter((pkg) => {
@@ -234,8 +217,6 @@ export class AiRecommendationService {
         .slice(0, dto.limit);
 
     // 6. Scoring layanan
-    console.log('[AI] Memulai perhitungan skor layanan...');
-
     const scoredItems: ScoredResult<Record<string, any>>[] =
       items
         .filter((item) => {
@@ -298,11 +279,9 @@ export class AiRecommendationService {
         )
         .slice(0, dto.limit);
 
-    console.log('[AI] Hasil scoring paket:', scoredPackages.length);
-    console.log('[AI] Hasil scoring layanan:', scoredItems.length);
-    console.log('[AI] Mode pemrosesan:', llmUsed ? 'GEMINI' : 'FALLBACK');
-
-    console.log('========== AI RECOMMENDATION END ==========\n');
+    this.log.log(
+      `Rekomendasi AI selesai: ${scoredPackages.length} paket, ${scoredItems.length} layanan (${llmUsed ? 'gemini' : 'fallback'})`,
+    );
 
     // 7. Mengembalikan hasil rekomendasi
     return {
@@ -355,8 +334,7 @@ export class AiRecommendationService {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
 
     if (!apiKey) {
-      console.warn('[AI] GEMINI_API_KEY tidak ditemukan');
-      console.warn('[AI] Menggunakan preferensi lokal');
+      this.log.warn('GEMINI_API_KEY belum diisi, memakai preferensi lokal');
 
       return {
         preferences: EMPTY_PREFERENCES,
@@ -372,9 +350,6 @@ export class AiRecommendationService {
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
     try {
-      console.log('[AI] Memulai pemanggilan Google Gemini API...');
-      console.log('[AI] Model:', model);
-
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -432,14 +407,10 @@ Balas hanya dalam format JSON berikut:
         signal: AbortSignal.timeout(20000),
       });
 
-      console.log('[AI] Gemini HTTP Status:', response.status);
-
       if (!response.ok) {
-        const errorBody = await response.text();
-
-        throw new Error(
-          `Gemini API HTTP ${response.status}: ${errorBody}`,
-        );
+        const errorBody = (await response.text()).slice(0, 300);
+        this.log.warn(`Gemini membalas ${response.status}: ${errorBody}`);
+        throw new Error(`gemini_http_${response.status}`);
       }
 
       const payload = (await response.json()) as {
@@ -477,9 +448,6 @@ Balas hanya dalam format JSON berikut:
         throw new Error('Respons Gemini kosong');
       }
 
-      console.log('[AI] Response Gemini berhasil diterima');
-      console.log('[AI] Raw response:', content);
-
       const parsed = JSON.parse(content) as Partial<LlmPreferences>;
 
       const preferences: LlmPreferences = {
@@ -513,9 +481,6 @@ Balas hanya dalam format JSON berikut:
             : EMPTY_PREFERENCES.summary,
       };
 
-      console.log('[AI] Parsing response berhasil');
-      console.log('[AI] Extracted preferences:', preferences);
-
       return {
         preferences,
         llmUsed: true,
@@ -527,13 +492,15 @@ Balas hanya dalam format JSON berikut:
           ? error.message
           : 'unknown_gemini_error';
 
-      console.error('[AI] GEMINI ERROR:', errorMessage);
-      console.warn('[AI] Menggunakan fallback lokal');
+      this.log.warn(`Gemini gagal, memakai fallback lokal: ${errorMessage}`);
 
       return {
         preferences: EMPTY_PREFERENCES,
         llmUsed: false,
-        llmStatus: `fallback: ${errorMessage}`,
+        // Hanya kode singkat yang dikirim ke client. Detail error cukup di log server.
+        llmStatus: errorMessage.startsWith('gemini_http_')
+          ? `fallback: ${errorMessage}`
+          : 'fallback: gemini_error',
       };
     }
   }
