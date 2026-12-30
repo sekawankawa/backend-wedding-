@@ -8,7 +8,10 @@ import { PlansService } from '../plans/plans.service.js';
 import type { SendChatbotMessageDto } from './dto/send-chatbot-message.dto.js';
 import { ChatbotMessage } from './entities/chatbot-message.entity.js';
 import { ChatbotSession } from './entities/chatbot-session.entity.js';
+import { RagService, type RagSource } from './rag.service.js';
 
+const BASE_PROMPT =
+  'Kamu adalah asisten perencanaan pernikahan di aplikasi Wedding+. Jawab dalam bahasa Indonesia, singkat, dan praktis.';
 const HISTORY_LIMIT = 20; // jumlah pesan terakhir yang dikirim sebagai konteks
 
 @Injectable()
@@ -18,6 +21,7 @@ export class ChatbotService {
     @InjectRepository(ChatbotMessage) private readonly messages: Repository<ChatbotMessage>,
     private readonly plansService: PlansService,
     private readonly config: ConfigService,
+    private readonly rag: RagService,
   ) {}
 
   async sendMessage(userId: string, dto: SendChatbotMessageDto) {
@@ -35,10 +39,15 @@ export class ChatbotService {
     history.reverse();
 
     // AI dipanggil dulu: kalau gagal, tidak ada pesan setengah tersimpan
-    const reply = await this.askAi(await this.buildSystemPrompt(userId, planId), [
-      ...history.map((m) => ({ role: m.role, content: m.content })),
-      { role: ChatbotRole.USER, content: dto.message },
-    ]);
+    const planContext = await this.buildPlanContext(userId, planId);
+    const { reply, sources } = await this.generateReply(
+      planContext,
+      [
+        ...history.map((m) => ({ role: m.role, content: m.content })),
+        { role: ChatbotRole.USER, content: dto.message },
+      ],
+      dto.message,
+    );
 
     session ??= await this.sessions.save(
       this.sessions.create({ userId, planId, title: dto.message.slice(0, 150) }),
@@ -48,9 +57,21 @@ export class ChatbotService {
       this.messages.create({ sessionId: session.id, role: ChatbotRole.USER, content: dto.message }),
     );
     await this.messages.save(
-      this.messages.create({ sessionId: session.id, role: ChatbotRole.ASSISTANT, content: reply }),
+      this.messages.create({
+        sessionId: session.id,
+        role: ChatbotRole.ASSISTANT,
+        content: reply,
+        // sumber RAG disimpan di payload agar tampil lagi saat riwayat dibuka
+        payload: sources.length
+          ? { items: sources.map((x) => ({ title: x.topik, subtitle: x.teks })), suggestions: [] }
+          : null,
+      }),
     );
-    return { sessionId: session.id, reply };
+    return {
+      sessionId: session.id,
+      reply,
+      sources: sources.map((x) => ({ topic: x.topik, text: x.teks, score: x.skor })),
+    };
   }
 
   listSessions(userId: string) {
@@ -75,18 +96,15 @@ export class ChatbotService {
     return session;
   }
 
-  private async buildSystemPrompt(userId: string, planId: string | null) {
-    const base =
-      'Kamu adalah asisten perencanaan pernikahan di aplikasi Wedding+. Jawab dalam bahasa Indonesia, singkat, dan praktis.';
-    if (!planId) return base;
+  /** Ringkasan rencana pengguna (null bila chat tanpa rencana). */
+  private async buildPlanContext(userId: string, planId: string | null): Promise<string | null> {
+    if (!planId) return null;
 
     const plan = await this.plansService.findOne(userId, planId);
     const budget = await this.plansService.getBudgetSummary(userId, planId);
     const needs = await this.plansService.listNeeds(userId, planId);
 
     return [
-      base,
-      '',
       'Konteks rencana pengguna:',
       `- Judul: ${plan.title}`,
       `- Tanggal: ${plan.weddingDate ?? 'belum ditentukan'}`,
@@ -96,13 +114,53 @@ export class ChatbotService {
     ].join('\n');
   }
 
+  private provider(): string {
+    const geminiKey = this.config.get<string>('GEMINI_API_KEY');
+    const anthropicKey = this.config.get<string>('ANTHROPIC_API_KEY');
+    return this.config.get<string>(
+      'CHATBOT_PROVIDER',
+      geminiKey ? 'gemini' : anthropicKey ? 'anthropic' : this.rag.isEnabled() ? 'rag' : 'anthropic',
+    );
+  }
+
+  /**
+   * CHATBOT_PROVIDER=rag      -> RAG penuh di layanan Python (retrieval + LLM lokal).
+   * gemini / anthropic        -> LLM cloud, diperkaya referensi hasil retrieval RAG bila layanan aktif.
+   */
+  private async generateReply(
+    planContext: string | null,
+    messages: { role: ChatbotRole; content: string }[],
+    question: string,
+  ): Promise<{ reply: string; sources: RagSource[] }> {
+    if (this.provider() === 'rag') {
+      try {
+        const r = await this.rag.chat(question, planContext);
+        return { reply: r.answer, sources: r.sources };
+      } catch (err) {
+        // LLM lokal lambat/timeout: tetap jawab dari chunk terbaik hasil retrieval (cepat)
+        const sources = await this.rag.retrieve(question);
+        if (!sources.length) throw err;
+        return { reply: `Berikut informasi yang aku temukan:\n\n${sources[0].teks}`, sources };
+      }
+    }
+
+    const sources = await this.rag.retrieve(question);
+    const parts = [BASE_PROMPT];
+    if (planContext) parts.push('', planContext);
+    if (sources.length) {
+      parts.push(
+        '',
+        'Referensi panduan pernikahan (utamakan untuk aturan, prosedur, dan angka; jangan mengarang di luar ini):',
+        ...sources.map((x, i) => `[${i + 1}] ${x.teks}`),
+      );
+    }
+    return { reply: await this.askAi(parts.join('\n'), messages), sources };
+  }
+
   private async askAi(system: string, messages: { role: ChatbotRole; content: string }[]): Promise<string> {
     const geminiKey = this.config.get<string>('GEMINI_API_KEY');
     const anthropicKey = this.config.get<string>('ANTHROPIC_API_KEY');
-    const provider = this.config.get<string>(
-      'CHATBOT_PROVIDER',
-      geminiKey ? 'gemini' : 'anthropic',
-    );
+    const provider = this.provider();
 
     if (provider === 'gemini') {
       if (!geminiKey) throw new ServiceUnavailableException('GEMINI_API_KEY belum dikonfigurasi');
@@ -116,7 +174,7 @@ export class ChatbotService {
       return this.askAnthropic(system, messages, anthropicKey);
     }
 
-    throw new ServiceUnavailableException('CHATBOT_PROVIDER harus bernilai gemini atau anthropic');
+    throw new ServiceUnavailableException('CHATBOT_PROVIDER harus bernilai rag, gemini, atau anthropic');
   }
 
   private async askGemini(
